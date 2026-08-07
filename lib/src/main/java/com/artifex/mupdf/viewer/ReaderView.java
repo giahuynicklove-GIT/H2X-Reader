@@ -10,6 +10,9 @@ import java.util.Stack;
 import android.content.Context;
 import android.graphics.Point;
 import android.graphics.PointF;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.util.AttributeSet;
@@ -40,9 +43,26 @@ public class ReaderView
 	private H2XAnnotationListener mH2XAnnotationListener;
 	private final ArrayList<PointF> mH2XStroke = new ArrayList<PointF>();
 	private PointF mH2XDragStart;
+	private final Paint mH2XLiveInkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+	private final Path mH2XLiveInkPath = new Path();
+	private int mH2XLiveInkColor = 0xFFFF6A00;
+	private boolean mH2XLiveInkActive = false;
+
+	public void h2xSetLiveInkColor(int color) {
+		mH2XLiveInkColor = color;
+		mH2XLiveInkPaint.setColor(color);
+		invalidate();
+	}
 
 	public void h2xSetAnnotationListener(H2XAnnotationListener l){ mH2XAnnotationListener=l; }
-	public void h2xSetAnnotationMode(H2XAnnotationMode m){ mH2XAnnotationMode=m==null?H2XAnnotationMode.NONE:m; mH2XStroke.clear(); mH2XDragStart=null; }
+	public void h2xSetAnnotationMode(H2XAnnotationMode m){
+		mH2XAnnotationMode=m==null?H2XAnnotationMode.NONE:m;
+		mH2XStroke.clear();
+		mH2XDragStart=null;
+		mH2XLiveInkPath.reset();
+		mH2XLiveInkActive=false;
+		invalidate();
+	}
 	public H2XAnnotationMode h2xGetAnnotationMode(){ return mH2XAnnotationMode; }
 
 	private PointF h2xTouchToPage(float x,float y){
@@ -67,13 +87,32 @@ public class ReaderView
 			return true;
 		}
 		if(mH2XAnnotationMode==H2XAnnotationMode.INK){
-			if(a==MotionEvent.ACTION_DOWN){mH2XStroke.clear();mH2XStroke.add(p);}
-			else if(a==MotionEvent.ACTION_MOVE){mH2XStroke.add(p);}
-			else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
+			float rx=event.getX(), ry=event.getY();
+			if(a==MotionEvent.ACTION_DOWN){
+				mH2XStroke.clear();mH2XStroke.add(p);
+				mH2XLiveInkPaint.setStyle(Paint.Style.STROKE);
+				mH2XLiveInkPaint.setStrokeWidth(5.0f);
+				mH2XLiveInkPaint.setStrokeCap(Paint.Cap.ROUND);
+				mH2XLiveInkPaint.setStrokeJoin(Paint.Join.ROUND);
+				mH2XLiveInkPaint.setColor(mH2XLiveInkColor);
+				mH2XLiveInkPath.reset();
+				mH2XLiveInkPath.moveTo(rx,ry);
+				mH2XLiveInkActive=true;
+				invalidate();
+			}else if(a==MotionEvent.ACTION_MOVE){
 				mH2XStroke.add(p);
+				mH2XLiveInkPath.lineTo(rx,ry);
+				invalidate();
+			}else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
+				mH2XStroke.add(p);
+				mH2XLiveInkPath.lineTo(rx,ry);
+				invalidate();
 				if(mH2XAnnotationListener!=null && mH2XStroke.size()>1)
 					mH2XAnnotationListener.onInk(mCurrent,mH2XStroke.toArray(new PointF[mH2XStroke.size()]));
 				mH2XStroke.clear();
+				mH2XLiveInkPath.reset();
+				mH2XLiveInkActive=false;
+				invalidate();
 			}
 			return true;
 		}
@@ -1029,6 +1068,13 @@ public class ReaderView
 		case MOVING_DOWN: return bounds.bottom >= 0;
 		default: throw new NoSuchElementException();
 		}
+	}
+
+	@Override
+	protected void dispatchDraw(Canvas canvas) {
+		super.dispatchDraw(canvas);
+		if(mH2XLiveInkActive && !mH2XLiveInkPath.isEmpty())
+			canvas.drawPath(mH2XLiveInkPath,mH2XLiveInkPaint);
 	}
 
 	protected void onTapMainDocArea() {}

@@ -349,6 +349,34 @@ public class MuPDFCore
 		} finally { if (p != null) p.destroy(); }
 	}
 
+
+	public synchronized boolean h2xAddFreeText(int pageNum, PointF at, String text, String fontName, float fontSize, float[] color) {
+		PDFDocument pdf = h2xPdf();
+		if (pdf == null || at == null || text == null || text.trim().length()==0) return false;
+		PDFPage p = null;
+		try {
+			h2xBegin(pdf, "H2X Free Text");
+			p = (PDFPage)pdf.loadPage(pageNum);
+			PDFAnnotation annot = p.createAnnotation(PDFAnnotation.TYPE_FREE_TEXT);
+			float w = Math.max(160f, Math.min(340f, text.length()*fontSize*0.65f));
+			float h = Math.max(60f, fontSize*3.5f);
+			annot.setRect(new Rect(at.x, at.y, at.x+w, at.y+h));
+			annot.setContents(text.trim());
+			annot.setDefaultAppearance(fontName == null ? "Helvetica" : fontName, fontSize, color != null ? color : new float[]{1f,1f,1f});
+			annot.setColor(new float[]{1.0f,0.42f,0.0f});
+			annot.setOpacity(1.0f);
+			annot.update();
+			p.update();
+			h2xEnd(pdf);
+			h2xInvalidatePageCache(pageNum);
+			return true;
+		} catch (Exception e) {
+			h2xAbandon(pdf);
+			Log.e(APP, "Unable to add free text annotation", e);
+			return false;
+		} finally { if (p != null) p.destroy(); }
+	}
+
 	public synchronized boolean h2xUndo() {
 		try {
 			PDFDocument pdf=h2xPdf(); if (pdf==null || !pdf.canUndo()) return false;

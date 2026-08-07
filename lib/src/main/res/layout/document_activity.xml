@@ -18,34 +18,46 @@
             <HorizontalScrollView
                 android:id="@+id/annotationBar"
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="52dp"
                 android:visibility="gone"
                 android:fillViewport="false"
                 android:scrollbars="none"
                 android:background="@color/toolbar">
-                <LinearLayout
-                    android:layout_width="wrap_content"
-                    android:layout_height="match_parent"
-                    android:orientation="horizontal"
-                    android:gravity="center_vertical"
-                    android:paddingLeft="6dp"
-                    android:paddingRight="6dp">
-                    <TextView android:id="@+id/annotDraw" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Vẽ tay" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotHighlight" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Tô sáng" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotUnderline" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Gạch dưới" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotStrike" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Gạch ngang" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotNote" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Ghi chú" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotColor" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="12dp" android:paddingRight="12dp" android:text="Màu" android:textColor="@color/h2x_reader_text" android:textSize="12sp"/>
-                    <TextView android:id="@+id/annotUndo" android:layout_width="48dp" android:layout_height="40dp" android:gravity="center" android:text="↶" android:textColor="@color/h2x_reader_text" android:textSize="25sp"/>
-                    <TextView android:id="@+id/annotRedo" android:layout_width="48dp" android:layout_height="40dp" android:gravity="center" android:text="↷" android:textColor="@color/h2x_reader_text" android:textSize="25sp"/>
-                    <TextView android:id="@+id/annotExit" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingLeft="14dp" android:paddingRight="14dp" android:text="Thoát chú thích" android:textStyle="bold" android:textColor="#FFFF6A00" android:textSize="12sp"/>
+                <LinearLayout android:layout_width="wrap_content" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="4dp" android:paddingRight="4dp">
+                    <TextView android:id="@+id/annotDraw" android:layout_width="44dp" android:layout_height="44dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="✎" android:textSize="23sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Vẽ tay"/>
+                    <TextView android:id="@+id/annotHighlight" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="H" android:textStyle="bold" android:textSize="17sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Tô sáng"/>
+                    <TextView android:id="@+id/annotUnderline" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="U̲" android:textStyle="bold" android:textSize="17sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Gạch dưới"/>
+                    <TextView android:id="@+id/annotStrike" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="S̶" android:textStyle="bold" android:textSize="17sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Gạch ngang"/>
+                    <TextView android:id="@+id/annotNote" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="T" android:textStyle="bold" android:textSize="19sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Ghi chú"/>
+                    <TextView android:id="@+id/annotColor" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="●" android:textSize="22sp" android:textColor="#FFFF6A00" android:contentDescription="Màu"/>
+                    <TextView android:id="@+id/annotUndo" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="↶" android:textSize="25sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Hoàn tác"/>
+                    <TextView android:id="@+id/annotRedo" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="↷" android:textSize="25sp" android:textColor="@color/h2x_reader_text" android:contentDescription="Làm lại"/>
+                    <TextView android:id="@+id/annotExit" android:layout_width="44dp" android:layout_height="44dp" android:layout_marginLeft="3dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="×" android:textStyle="bold" android:textSize="25sp" android:textColor="#FFFF6A00" android:contentDescription="Thoát chú thích"/>
                 </LinearLayout>
             </HorizontalScrollView>
         </LinearLayout>
     </ViewAnimator>
 
     <RelativeLayout android:id="@+id/lowerButtons" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_alignParentBottom="true">
-        <LinearLayout android:id="@+id/bottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_alignParentBottom="true" android:orientation="vertical" android:background="@color/toolbar" android:paddingTop="4dp">
+        <LinearLayout
+        android:id="@+id/noteFormatBar"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:layout_above="@id/bottomBar"
+        android:visibility="gone"
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingLeft="8dp"
+        android:paddingRight="8dp"
+        android:background="@color/toolbar">
+        <TextView android:id="@+id/noteFont" android:layout_width="0dp" android:layout_height="38dp" android:layout_weight="1.5" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="Sans" android:textSize="12sp" android:textColor="@color/h2x_reader_text"/>
+        <TextView android:id="@+id/noteSize" android:layout_width="54dp" android:layout_height="38dp" android:layout_marginLeft="5dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="14 pt" android:textSize="12sp" android:textColor="@color/h2x_reader_text"/>
+        <TextView android:id="@+id/noteBold" android:layout_width="42dp" android:layout_height="38dp" android:layout_marginLeft="5dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="B" android:textStyle="bold" android:textSize="17sp" android:textColor="@color/h2x_reader_text"/>
+        <TextView android:id="@+id/noteItalic" android:layout_width="42dp" android:layout_height="38dp" android:layout_marginLeft="5dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="I" android:textStyle="italic" android:textSize="17sp" android:textColor="@color/h2x_reader_text"/>
+        <TextView android:id="@+id/noteTextColor" android:layout_width="42dp" android:layout_height="38dp" android:layout_marginLeft="5dp" android:gravity="center" android:background="@drawable/h2x_annot_tool_bg" android:text="●" android:textSize="20sp" android:textColor="#FFFFFFFF"/>
+    </LinearLayout>
+
+    <LinearLayout android:id="@+id/bottomBar" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_alignParentBottom="true" android:orientation="vertical" android:background="@color/toolbar" android:paddingTop="4dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="62dp" android:orientation="horizontal" android:gravity="center">
                 <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:background="@drawable/bottom_action_bg"><ImageButton android:id="@+id/outlineButton" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/button" android:src="@drawable/ic_toc_white_24dp"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/h2x_outline" android:textColor="@color/h2x_reader_text" android:textSize="10sp"/></LinearLayout>
                 <LinearLayout android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical" android:background="@drawable/bottom_action_bg"><ImageButton android:id="@+id/linkButton" android:layout_width="34dp" android:layout_height="34dp" android:background="@drawable/button" android:src="@drawable/ic_thumbnail_white_24dp"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/h2x_thumbnail" android:textColor="@color/h2x_reader_text" android:textSize="10sp"/></LinearLayout>

@@ -127,6 +127,12 @@ public class DocumentActivity extends Activity
 	private boolean mExitAfterSave = false;
 	private View mAnnotationBar;
 	private int mAnnotationSessionEdits = 0;
+	private View mNoteFormatBar;
+	private String mNoteFontName = "Helvetica";
+	private float mNoteFontSize = 14f;
+	private boolean mNoteBold = false;
+	private boolean mNoteItalic = false;
+	private float[] mNoteTextColor = new float[]{1f,1f,1f};
 
 	protected int mDisplayDPI;
 	private int mLayoutEM = 10;
@@ -783,13 +789,14 @@ public class DocumentActivity extends Activity
 
 
 	private void h2xAfterAnnotation(boolean ok){
-		if(!ok){Toast.makeText(this,"Không thể tạo chú thích trên PDF này",Toast.LENGTH_SHORT).show();return;}
+		if(!ok){ Log.w(APP,"Annotation was not committed"); mDocView.refresh(); return; }
 		mAnnotationSessionEdits++;
 		mDocView.refresh();
 	}
 	private void setAnnotationMode(ReaderView.H2XAnnotationMode mode){
 		mH2XAnnotationMode=mode;
 		if(mDocView!=null)mDocView.h2xSetAnnotationMode(mode);
+		if(mNoteFormatBar!=null)mNoteFormatBar.setVisibility(mode==ReaderView.H2XAnnotationMode.NOTE?View.VISIBLE:View.GONE);
 	}
 
 	private void bindAnnotationToolbar(){
@@ -831,12 +838,14 @@ public class DocumentActivity extends Activity
 		}
 		mAnnotationSessionEdits=0;
 		if(mAnnotationBar!=null)mAnnotationBar.setVisibility(View.VISIBLE);
+		if(mDocView!=null)mDocView.h2xSetLiveInkColor(Color.rgb(255,106,0));
 		setAnnotationMode(ReaderView.H2XAnnotationMode.INK);
 	}
 
 	private void closeAnnotationToolbar(){
 		setAnnotationMode(ReaderView.H2XAnnotationMode.NONE);
 		if(mAnnotationBar!=null)mAnnotationBar.setVisibility(View.GONE);
+		if(mNoteFormatBar!=null)mNoteFormatBar.setVisibility(View.GONE);
 	}
 
 	private void confirmLeaveAnnotationMode(){
@@ -928,6 +937,36 @@ public class DocumentActivity extends Activity
 		}
 	}
 
+
+	private String noteFontLabel(){
+		if("Times-Roman".equals(mNoteFontName))return "Serif";
+		if("Courier".equals(mNoteFontName))return "Mono";
+		return "Sans";
+	}
+	private void refreshNoteFormatBar(){
+		if(mButtonsView==null)return;
+		TextView f=(TextView)mButtonsView.findViewById(R.id.noteFont);
+		TextView s=(TextView)mButtonsView.findViewById(R.id.noteSize);
+		TextView b=(TextView)mButtonsView.findViewById(R.id.noteBold);
+		TextView i=(TextView)mButtonsView.findViewById(R.id.noteItalic);
+		if(f!=null)f.setText(noteFontLabel());
+		if(s!=null)s.setText(((int)mNoteFontSize)+" pt");
+		if(b!=null)b.setTextColor(mNoteBold?Color.rgb(255,106,0):Color.WHITE);
+		if(i!=null)i.setTextColor(mNoteItalic?Color.rgb(255,106,0):Color.WHITE);
+	}
+	private void bindNoteFormatBar(){
+		if(mButtonsView==null)return;
+		View f=mButtonsView.findViewById(R.id.noteFont), s=mButtonsView.findViewById(R.id.noteSize),
+		     b=mButtonsView.findViewById(R.id.noteBold), i=mButtonsView.findViewById(R.id.noteItalic),
+		     c=mButtonsView.findViewById(R.id.noteTextColor);
+		if(f!=null)f.setOnClickListener(v->{if("Helvetica".equals(mNoteFontName))mNoteFontName="Times-Roman";else if("Times-Roman".equals(mNoteFontName))mNoteFontName="Courier";else mNoteFontName="Helvetica";refreshNoteFormatBar();});
+		if(s!=null)s.setOnClickListener(v->{if(mNoteFontSize<14)mNoteFontSize=14;else if(mNoteFontSize<18)mNoteFontSize=18;else if(mNoteFontSize<24)mNoteFontSize=24;else mNoteFontSize=12;refreshNoteFormatBar();});
+		if(b!=null)b.setOnClickListener(v->{mNoteBold=!mNoteBold;refreshNoteFormatBar();});
+		if(i!=null)i.setOnClickListener(v->{mNoteItalic=!mNoteItalic;refreshNoteFormatBar();});
+		if(c!=null)c.setOnClickListener(v->showAnnotationColorDialog());
+		refreshNoteFormatBar();
+	}
+
 	private void showAnnotationMenu(View anchor){
 		if(core==null || !core.h2xCanAnnotate()){Toast.makeText(this,"PDF này không cho phép chú thích",Toast.LENGTH_LONG).show();return;}
 		PopupMenu menu=new PopupMenu(this,anchor);
@@ -950,14 +989,33 @@ public class DocumentActivity extends Activity
 		menu.show();
 	}
 	private void showAnnotationColorDialog(){
-		final String[] n={"Cam H2X","Đỏ","Xanh dương","Xanh lá","Đen"};
-		final float[][] c={{1f,.42f,0f},{1f,.18f,.18f},{.18f,.48f,1f},{.15f,.72f,.42f},{.05f,.05f,.05f}};
-		new AlertDialog.Builder(this).setTitle("Màu chú thích").setItems(n,new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){mH2XAnnotationColor=c[w];}}).show();
+		final String[] names={"Cam H2X","Đỏ","Vàng","Xanh lá","Xanh dương","Tím","Đen","Trắng"};
+		final float[][] colors={{1f,.42f,0f},{1f,.18f,.18f},{1f,.82f,.12f},{.15f,.72f,.42f},{.18f,.48f,1f},{.62f,.28f,.88f},{.05f,.05f,.05f},{1f,1f,1f}};
+		new AlertDialog.Builder(this).setTitle("Chọn màu").setItems(names,(d,w)->{
+			mH2XAnnotationColor=colors[w];mNoteTextColor=colors[w];
+			int c=Color.rgb((int)(colors[w][0]*255),(int)(colors[w][1]*255),(int)(colors[w][2]*255));
+			if(mDocView!=null)mDocView.h2xSetLiveInkColor(c);
+			View dot=mButtonsView.findViewById(R.id.annotColor); if(dot instanceof TextView)((TextView)dot).setTextColor(c);
+			View noteDot=mButtonsView.findViewById(R.id.noteTextColor); if(noteDot instanceof TextView)((TextView)noteDot).setTextColor(c);
+		}).show();
 	}
 	private void showNoteDialog(final int page,final PointF point){
-		setAnnotationMode(ReaderView.H2XAnnotationMode.NONE);
-		final EditText input=new EditText(this);input.setHint("Nhập ghi chú...");input.setMinLines(3);
-		new AlertDialog.Builder(this).setTitle("Sticky note").setView(input).setNegativeButton("Hủy",null).setPositiveButton("Thêm",new DialogInterface.OnClickListener(){public void onClick(DialogInterface d,int w){h2xAfterAnnotation(core.h2xAddTextNote(page,point,input.getText().toString()));}}).show();
+		final EditText input=new EditText(this);
+		input.setHint("Nhập ghi chú...");
+		input.setMinLines(3);
+		input.setTextSize(mNoteFontSize);
+		input.setTextColor(Color.WHITE);
+		input.setHintTextColor(Color.GRAY);
+		input.setTypeface(android.graphics.Typeface.create(
+			"Times-Roman".equals(mNoteFontName)?android.graphics.Typeface.SERIF:
+			"Courier".equals(mNoteFontName)?android.graphics.Typeface.MONOSPACE:
+			android.graphics.Typeface.SANS_SERIF,
+			(mNoteBold?android.graphics.Typeface.BOLD:0) | (mNoteItalic?android.graphics.Typeface.ITALIC:0)));
+		new AlertDialog.Builder(this).setTitle("Ghi chú")
+			.setMessage("Font: "+noteFontLabel()+"  •  "+((int)mNoteFontSize)+" pt")
+			.setView(input).setNegativeButton("Hủy",null)
+			.setPositiveButton("Thêm",(d,w)->h2xAfterAnnotation(core.h2xAddFreeText(page,point,input.getText().toString(),mNoteFontName,mNoteFontSize,mNoteTextColor)))
+			.show();
 	}
 	private void startSaveAs(){
 		if(core==null || !core.h2xHasUnsavedChanges()){Toast.makeText(this,"Chưa có thay đổi để lưu",Toast.LENGTH_SHORT).show();return;}
@@ -1384,6 +1442,7 @@ public class DocumentActivity extends Activity
 		mActionBar = (LinearLayout)mButtonsView.findViewById(R.id.actionBar);
 		mSearchBar = (LinearLayout)mButtonsView.findViewById(R.id.searchBar);
 		mAnnotationBar = mButtonsView.findViewById(R.id.annotationBar);
+		mNoteFormatBar = mButtonsView.findViewById(R.id.noteFormatBar);
 		mBottomBar = (LinearLayout)mButtonsView.findViewById(R.id.bottomBar);
 		mSearchBack = (ImageButton)mButtonsView.findViewById(R.id.searchBack);
 		mSearchFwd = (ImageButton)mButtonsView.findViewById(R.id.searchForward);
@@ -1402,8 +1461,10 @@ public class DocumentActivity extends Activity
 		mTopBar.setVisibility(View.VISIBLE);
 		mSearchBar.setVisibility(View.GONE);
 		if (mAnnotationBar != null) mAnnotationBar.setVisibility(View.GONE);
+		if (mNoteFormatBar != null) mNoteFormatBar.setVisibility(View.GONE);
 		mBottomBar.setVisibility(View.INVISIBLE);
 		bindAnnotationToolbar();
+		bindNoteFormatBar();
 	}
 
 	private void showKeyboard() {
