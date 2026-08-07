@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="H2XAppTheme" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">@color/h2x_bg</item>
+        <item name="android:colorAccent">@color/h2x_accent</item>
+        <item name="android:navigationBarColor">@color/h2x_bg</item>
+        <item name="android:statusBarColor">@color/h2x_bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

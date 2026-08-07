@@ -49,6 +49,7 @@ import android.widget.RelativeLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ImageView;
 import android.widget.ViewAnimator;
 
 import androidx.core.app.ActivityCompat;
@@ -103,6 +104,11 @@ public class DocumentActivity extends Activity
 	private AlertDialog mAlertDialog;
 	private ArrayList<OutlineActivity.Item> mFlatOutline;
 	private boolean mReturnToLibraryActivity = false;
+	private ImageButton mBackButton;
+	private ImageButton mBookmarkButton;
+	private ImageButton mMoreButton;
+	private View mAnnotationAction;
+	private View mMoreAction;
 
 	protected int mDisplayDPI;
 	private int mLayoutEM = 10;
@@ -211,7 +217,8 @@ public class DocumentActivity extends Activity
 		super.onCreate(savedInstanceState);
 
 		requestWindowFeature(Window.FEATURE_NO_TITLE);
-		getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
+		getWindow().setStatusBarColor(Color.rgb(8, 9, 10));
+		getWindow().setNavigationBarColor(Color.rgb(8, 9, 10));
 
 		DisplayMetrics metrics = new DisplayMetrics();
 		getWindowManager().getDefaultDisplay().getMetrics(metrics);
@@ -385,6 +392,7 @@ public class DocumentActivity extends Activity
 				mPageNumberView.setText(String.format(Locale.ROOT, "%d / %d", i + 1, core.countPages()));
 				mPageSlider.setMax((core.countPages() - 1) * mPageSliderRes);
 				mPageSlider.setProgress(i * mPageSliderRes);
+				updateBookmarkTint(i);
 				super.onMoveToChild(i);
 			}
 
@@ -532,6 +540,13 @@ public class DocumentActivity extends Activity
 			}
 		});
 
+		if (mBackButton != null) mBackButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { onBackPressed(); } });
+		if (mBookmarkButton != null) mBookmarkButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { toggleBookmark(); } });
+		if (mAnnotationAction != null) mAnnotationAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { Toast.makeText(DocumentActivity.this, "Annotation sẽ được bổ sung ở H2X Reader v0.2", Toast.LENGTH_SHORT).show(); } });
+		View.OnClickListener moreListener = new View.OnClickListener() { public void onClick(View v) { showH2XMoreMenu(v); } };
+		if (mMoreButton != null) mMoreButton.setOnClickListener(moreListener);
+		if (mMoreAction != null) mMoreAction.setOnClickListener(moreListener);
+
 		if (core.isReflowable()) {
 			mLayoutButton.setVisibility(View.VISIBLE);
 			mLayoutPopupMenu = new PopupMenu(this, mLayoutButton);
@@ -623,7 +638,7 @@ public class DocumentActivity extends Activity
 
 		// Stick the document view and the buttons overlay into a parent view
 		RelativeLayout layout = new RelativeLayout(this);
-		layout.setBackgroundColor(Color.DKGRAY);
+		layout.setBackgroundColor(Color.rgb(8, 9, 10));
 		layout.addView(mDocView);
 		layout.addView(mButtonsView);
 		setContentView(layout);
@@ -706,9 +721,63 @@ public class DocumentActivity extends Activity
 	private void setLinkHighlight(boolean highlight) {
 		mLinkHighlight = highlight;
 		// LINK_COLOR tint
-		mLinkButton.setColorFilter(highlight ? Color.argb(0xFF, 0x00, 0x66, 0xCC) : Color.argb(0xFF, 255, 255, 255));
+		mLinkButton.setColorFilter(highlight ? Color.argb(0xFF, 0xFF, 0x6A, 0x00) : Color.argb(0xFF, 255, 255, 255));
 		// Inform pages of the change.
 		mDocView.setLinksEnabled(highlight);
+	}
+
+	private void updateBookmarkTint(int page) {
+		if (mBookmarkButton == null || mDocKey == null) return;
+		boolean saved = getPreferences(Context.MODE_PRIVATE).getBoolean("bookmark:" + mDocKey + ":" + page, false);
+		mBookmarkButton.setColorFilter(saved ? Color.rgb(255, 106, 0) : Color.WHITE);
+	}
+
+	private void toggleBookmark() {
+		if (mDocView == null || mDocKey == null) return;
+		int page = mDocView.getDisplayedViewIndex();
+		SharedPreferences prefs = getPreferences(Context.MODE_PRIVATE);
+		String key = "bookmark:" + mDocKey + ":" + page;
+		boolean next = !prefs.getBoolean(key, false);
+		prefs.edit().putBoolean(key, next).apply();
+		updateBookmarkTint(page);
+		Toast.makeText(this, next ? "Đã đánh dấu trang" : "Đã bỏ đánh dấu", Toast.LENGTH_SHORT).show();
+	}
+
+	private void showH2XMoreMenu(View anchor) {
+		PopupMenu menu = new PopupMenu(this, anchor);
+		menu.getMenu().add("Chia sẻ PDF");
+		menu.getMenu().add("Mở bằng ứng dụng khác");
+		menu.getMenu().add("Presentation mode");
+		menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+			public boolean onMenuItemClick(MenuItem item) {
+				String title = item.getTitle().toString();
+				if ("Chia sẻ PDF".equals(title)) { shareCurrentDocument(); return true; }
+				if ("Mở bằng ứng dụng khác".equals(title)) { openCurrentDocumentExternally(); return true; }
+				if ("Presentation mode".equals(title)) { hideButtons(); Toast.makeText(DocumentActivity.this, "Presentation mode: chạm màn hình để hiện lại thanh công cụ", Toast.LENGTH_SHORT).show(); return true; }
+				return false;
+			}
+		});
+		menu.show();
+	}
+
+	private void shareCurrentDocument() {
+		try {
+			Uri uri = Uri.parse(mDocKey);
+			Intent share = new Intent(Intent.ACTION_SEND);
+			share.setType("application/pdf");
+			share.putExtra(Intent.EXTRA_STREAM, uri);
+			share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			startActivity(Intent.createChooser(share, "Chia sẻ PDF"));
+		} catch (Exception e) { Toast.makeText(this, "Không thể chia sẻ tài liệu này", Toast.LENGTH_SHORT).show(); }
+	}
+
+	private void openCurrentDocumentExternally() {
+		try {
+			Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(mDocKey));
+			view.setType("application/pdf");
+			view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+			startActivity(Intent.createChooser(view, "Mở bằng ứng dụng khác"));
+		} catch (Exception e) { Toast.makeText(this, "Không tìm thấy ứng dụng phù hợp", Toast.LENGTH_SHORT).show(); }
 	}
 
 	private void showButtons() {
@@ -831,6 +900,11 @@ public class DocumentActivity extends Activity
 		mSearchText = (EditText)mButtonsView.findViewById(R.id.searchText);
 		mLinkButton = (ImageButton)mButtonsView.findViewById(R.id.linkButton);
 		mLayoutButton = mButtonsView.findViewById(R.id.layoutButton);
+		mBackButton = (ImageButton)mButtonsView.findViewById(R.id.backButton);
+		mBookmarkButton = (ImageButton)mButtonsView.findViewById(R.id.bookmarkButton);
+		mMoreButton = (ImageButton)mButtonsView.findViewById(R.id.moreButton);
+		mAnnotationAction = mButtonsView.findViewById(R.id.annotationAction);
+		mMoreAction = mButtonsView.findViewById(R.id.moreAction);
 		mTopBarSwitcher.setVisibility(View.INVISIBLE);
 		mPageNumberView.setVisibility(View.INVISIBLE);
 		mActionBar.setVisibility(View.VISIBLE);

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="h2x_bg">#08090A</color>
+    <color name="h2x_surface">#111214</color>
+    <color name="h2x_surface_2">#191A1D</color>
+    <color name="h2x_divider">#292B2F</color>
+    <color name="h2x_text">#F5F5F5</color>
+    <color name="h2x_muted">#9B9DA3</color>
+    <color name="h2x_accent">#FF6A00</color>
+    <color name="h2x_pdf">#EF4444</color>
+</resources>

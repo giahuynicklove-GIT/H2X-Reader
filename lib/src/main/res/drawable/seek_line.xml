@@ -1,4 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="line" >
-	<stroke android:width="2dp" android:color="@android:color/white" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"><item android:id="@android:id/background"><shape><corners android:radius="2dp"/><solid android:color="#4B4D52"/><size android:height="2dp"/></shape></item><item android:id="@android:id/progress"><clip><shape><corners android:radius="2dp"/><solid android:color="@color/h2x_reader_accent"/><size android:height="2dp"/></shape></clip></item></layer-list>

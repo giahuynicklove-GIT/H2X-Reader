@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-	<color name="page_indicator">#C0202020</color>
-	<color name="toolbar">#C0202020</color>
+    <color name="page_indicator">#E61B1C1F</color>
+    <color name="toolbar">#F2090A0B</color>
+    <color name="h2x_reader_bg">#08090A</color>
+    <color name="h2x_reader_surface">#111214</color>
+    <color name="h2x_reader_divider">#2A2C30</color>
+    <color name="h2x_reader_text">#F5F5F5</color>
+    <color name="h2x_reader_muted">#A4A6AC</color>
+    <color name="h2x_reader_accent">#FF6A00</color>
 </resources>
