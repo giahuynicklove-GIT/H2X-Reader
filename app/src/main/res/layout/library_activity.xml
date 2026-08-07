@@ -1,51 +1,215 @@
 <?xml version="1.0" encoding="utf-8"?>
 <RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:background="@color/h2x_bg">
 
-    <LinearLayout android:id="@+id/homeContent" android:layout_width="match_parent" android:layout_height="match_parent"
-        android:orientation="vertical" android:paddingTop="8dp" android:paddingBottom="72dp">
+    <LinearLayout
+        android:id="@+id/homeContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical"
+        android:paddingTop="18dp"
+        android:paddingBottom="74dp">
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="64dp" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="14dp">
-            <ImageButton android:id="@+id/menuButton" android:layout_width="40dp" android:layout_height="40dp" android:background="@android:color/transparent" android:src="@drawable/ic_menu_h2x" android:contentDescription="Menu"/>
-            <FrameLayout android:layout_width="54dp" android:layout_height="54dp" android:background="@drawable/logo_frame" android:padding="7dp">
-                <ImageView android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/h2x_reader_logo"/>
-            </FrameLayout>
-            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginLeft="10dp" android:text="H2X Reader" android:textColor="@color/h2x_text" android:textSize="19sp" android:textStyle="bold"/>
-            <ImageButton android:id="@+id/searchButtonHome" android:layout_width="42dp" android:layout_height="42dp" android:background="@android:color/transparent" android:src="@drawable/ic_search_h2x" android:contentDescription="Search"/>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="70dp"
+            android:gravity="center_vertical"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp">
+
+            <ImageButton
+                android:id="@+id/menuButton"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Menu"
+                android:padding="9dp"
+                android:src="@drawable/ic_menu_h2x"/>
+
+            <TextView
+                android:id="@+id/h2xLogoBadge"
+                android:layout_width="54dp"
+                android:layout_height="54dp"
+                android:background="@drawable/logo_frame"
+                android:gravity="center"
+                android:text="H2X"
+                android:textColor="@color/h2x_text"
+                android:textSize="18sp"
+                android:textStyle="bold"/>
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginLeft="10dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="H2X Reader"
+                android:textColor="@color/h2x_text"
+                android:textSize="19sp"
+                android:textStyle="bold"/>
+
+            <ImageButton
+                android:id="@+id/searchButtonHome"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="@android:color/transparent"
+                android:contentDescription="Search"
+                android:padding="8dp"
+                android:src="@drawable/ic_search_h2x"/>
         </LinearLayout>
 
-        <EditText android:id="@+id/searchField" android:layout_width="match_parent" android:layout_height="46dp" android:layout_marginLeft="16dp" android:layout_marginRight="16dp" android:layout_marginBottom="10dp" android:background="@drawable/home_search" android:hint="Tìm trong tài liệu gần đây" android:textColor="@color/h2x_text" android:textColorHint="@color/h2x_muted" android:singleLine="true" android:visibility="gone" android:paddingLeft="14dp" android:paddingRight="14dp"/>
+        <EditText
+            android:id="@+id/searchField"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginLeft="16dp"
+            android:layout_marginRight="16dp"
+            android:layout_marginBottom="10dp"
+            android:background="@drawable/home_search"
+            android:hint="Tìm tài liệu"
+            android:imeOptions="actionSearch"
+            android:paddingLeft="14dp"
+            android:paddingRight="14dp"
+            android:singleLine="true"
+            android:textColor="@color/h2x_text"
+            android:textColorHint="@color/h2x_muted"
+            android:visibility="gone"/>
 
-        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none">
-            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingLeft="16dp" android:paddingRight="16dp" android:paddingBottom="12dp">
-                <TextView android:id="@+id/filterAll" android:layout_width="wrap_content" android:layout_height="wrap_content" android:background="@drawable/home_chip_selected" android:text="Tất cả" android:textColor="@android:color/white" android:textStyle="bold" android:clickable="true" android:focusable="true"/>
-                <TextView android:id="@+id/filterPdf" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:background="@drawable/home_chip" android:text="PDF" android:textColor="@color/h2x_text" android:clickable="true" android:focusable="true"/>
-                <TextView android:id="@+id/filterFavorites" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:background="@drawable/home_chip" android:text="Yêu thích" android:textColor="@color/h2x_text" android:clickable="true" android:focusable="true"/>
-                <TextView android:id="@+id/filterRecent" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:background="@drawable/home_chip" android:text="Gần đây" android:textColor="@color/h2x_text" android:clickable="true" android:focusable="true"/>
-            </LinearLayout>
-        </HorizontalScrollView>
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="42dp" android:gravity="center_vertical" android:paddingLeft="18dp" android:paddingRight="18dp">
-            <TextView android:id="@+id/sortLabel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Sắp xếp: Gần đây nhất" android:textColor="@color/h2x_muted" android:textSize="13sp"/>
-            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="☷" android:textColor="@color/h2x_muted" android:textSize="20sp"/>
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:gravity="center_vertical"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp">
+            <TextView
+                android:id="@+id/sortLabel"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Sắp xếp: Gần đây nhất"
+                android:clickable="true"
+                android:focusable="true"
+                android:textColor="@color/h2x_muted"
+                android:textSize="13sp"/>
+            <TextView
+                android:id="@+id/viewToggle"
+                android:layout_width="44dp"
+                android:layout_height="40dp"
+                android:gravity="center"
+                android:clickable="true"
+                android:focusable="true"
+                android:text="☷"
+                android:textColor="@color/h2x_muted"
+                android:textSize="20sp"/>
         </LinearLayout>
 
-        <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
-            <ListView android:id="@+id/documentList" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@color/h2x_divider" android:dividerHeight="1dp" android:listSelector="@drawable/item_pressed" android:paddingLeft="12dp" android:paddingRight="12dp" android:clipToPadding="false"/>
-            <LinearLayout android:id="@+id/emptyState" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:orientation="vertical" android:visibility="gone" android:padding="28dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Chưa có tài liệu gần đây" android:textColor="@color/h2x_text" android:textSize="18sp" android:textStyle="bold"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Mở một file PDF để bắt đầu." android:textColor="@color/h2x_muted" android:textSize="14sp"/>
+        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/h2x_divider"/>
+
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <ListView
+                android:id="@+id/documentList"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:divider="@color/h2x_divider"
+                android:dividerHeight="1dp"
+                android:listSelector="@drawable/item_pressed"
+                android:paddingLeft="12dp"
+                android:paddingRight="12dp"
+                android:paddingBottom="86dp"/>
+
+            <GridView
+                android:id="@+id/documentGrid"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:columnWidth="150dp"
+                android:gravity="center"
+                android:horizontalSpacing="10dp"
+                android:numColumns="2"
+                android:paddingLeft="14dp"
+                android:paddingTop="10dp"
+                android:paddingRight="14dp"
+                android:paddingBottom="86dp"
+                android:stretchMode="columnWidth"
+                android:verticalSpacing="10dp"
+                android:visibility="gone"/>
+
+            <LinearLayout
+                android:id="@+id/emptyState"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:padding="28dp"
+                android:visibility="gone">
+                <TextView
+                    android:id="@+id/emptyTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Chưa có tài liệu gần đây"
+                    android:textColor="@color/h2x_text"
+                    android:textSize="18sp"
+                    android:textStyle="bold"/>
+                <TextView
+                    android:id="@+id/emptySubtitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:gravity="center"
+                    android:text="Nhấn + để mở một file PDF."
+                    android:textColor="@color/h2x_muted"
+                    android:textSize="14sp"/>
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
 
-    <ImageButton android:id="@+id/openButton" android:layout_width="58dp" android:layout_height="58dp" android:layout_alignParentRight="true" android:layout_above="@+id/bottomNav" android:layout_marginRight="20dp" android:layout_marginBottom="18dp" android:background="@drawable/home_plus" android:contentDescription="Open PDF" android:src="@android:drawable/ic_input_add" android:tint="@android:color/white" android:elevation="8dp"/>
+    <ImageButton
+        android:id="@+id/openButton"
+        android:layout_width="60dp"
+        android:layout_height="60dp"
+        android:layout_alignParentRight="true"
+        android:layout_above="@+id/bottomNav"
+        android:layout_marginRight="20dp"
+        android:layout_marginBottom="18dp"
+        android:background="@drawable/home_plus"
+        android:contentDescription="Open PDF"
+        android:elevation="8dp"
+        android:src="@android:drawable/ic_input_add"
+        android:tint="@android:color/white"/>
 
-    <LinearLayout android:id="@+id/bottomNav" android:layout_width="match_parent" android:layout_height="70dp" android:layout_alignParentBottom="true" android:background="@color/h2x_surface" android:gravity="center" android:orientation="horizontal">
-        <LinearLayout android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_folder_h2x" android:tint="@color/h2x_accent"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Thư viện" android:textColor="@color/h2x_accent" android:textSize="11sp"/></LinearLayout>
-        <LinearLayout android:id="@+id/navRecent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_recent_h2x"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Gần đây" android:textColor="@color/h2x_muted" android:textSize="11sp"/></LinearLayout>
-        <LinearLayout android:id="@+id/navFavorites" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_star_h2x"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Yêu thích" android:textColor="@color/h2x_muted" android:textSize="11sp"/></LinearLayout>
-        <LinearLayout android:id="@+id/navSettings" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical"><ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_settings_h2x"/><TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Cài đặt" android:textColor="@color/h2x_muted" android:textSize="11sp"/></LinearLayout>
+    <LinearLayout
+        android:id="@+id/bottomNav"
+        android:layout_width="match_parent"
+        android:layout_height="72dp"
+        android:layout_alignParentBottom="true"
+        android:background="@color/h2x_surface"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <LinearLayout android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <ImageView android:id="@+id/navLibraryIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_folder_h2x" android:tint="@color/h2x_accent"/>
+            <TextView android:id="@+id/navLibraryText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Thư viện" android:textColor="@color/h2x_accent" android:textSize="11sp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navRecent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <ImageView android:id="@+id/navRecentIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_recent_h2x"/>
+            <TextView android:id="@+id/navRecentText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Gần đây" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navFavorites" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <ImageView android:id="@+id/navFavoritesIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_star_h2x"/>
+            <TextView android:id="@+id/navFavoritesText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Yêu thích" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/navSettings" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
+            <ImageView android:id="@+id/navSettingsIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_settings_h2x"/>
+            <TextView android:id="@+id/navSettingsText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Cài đặt" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        </LinearLayout>
     </LinearLayout>
 </RelativeLayout>

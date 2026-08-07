@@ -581,6 +581,13 @@ public class PageView extends ViewGroup {
 		}
 	}
 
+
+	public PointF h2xReaderPointToPage(float readerX, float readerY) {
+		float scale = mSourceScale*(float)getWidth()/(float)mSize.x;
+		if (scale <= 0) scale = 1.0f;
+		return new PointF((readerX-getLeft())/scale, (readerY-getTop())/scale);
+	}
+
 	public int hitLink(float x, float y) {
 		// Since link highlighting was implemented, the super class
 		// PageView has had sufficient information to be able to

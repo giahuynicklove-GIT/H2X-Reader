@@ -3,11 +3,13 @@ package com.artifex.mupdf.viewer;
 import com.artifex.mupdf.fitz.Link;
 
 import java.util.LinkedList;
+import java.util.ArrayList;
 import java.util.NoSuchElementException;
 import java.util.Stack;
 
 import android.content.Context;
 import android.graphics.Point;
+import android.graphics.PointF;
 import android.graphics.Rect;
 import android.net.Uri;
 import android.util.AttributeSet;
@@ -25,8 +27,64 @@ import android.widget.Scroller;
 
 public class ReaderView
 		extends AdapterView<Adapter>
-		implements GestureDetector.OnGestureListener, ScaleGestureDetector.OnScaleGestureListener, Runnable {
+		implements GestureDetector.OnGestureListener, GestureDetector.OnDoubleTapListener, ScaleGestureDetector.OnScaleGestureListener, Runnable {
 	private final String APP = "MuPDF";
+
+	public enum H2XAnnotationMode { NONE, INK, HIGHLIGHT, UNDERLINE, STRIKEOUT, NOTE }
+	public interface H2XAnnotationListener {
+		void onInk(int page, PointF[] points);
+		void onMarkup(int page, H2XAnnotationMode mode, PointF start, PointF end);
+		void onNote(int page, PointF point);
+	}
+	private H2XAnnotationMode mH2XAnnotationMode = H2XAnnotationMode.NONE;
+	private H2XAnnotationListener mH2XAnnotationListener;
+	private final ArrayList<PointF> mH2XStroke = new ArrayList<PointF>();
+	private PointF mH2XDragStart;
+
+	public void h2xSetAnnotationListener(H2XAnnotationListener l){ mH2XAnnotationListener=l; }
+	public void h2xSetAnnotationMode(H2XAnnotationMode m){ mH2XAnnotationMode=m==null?H2XAnnotationMode.NONE:m; mH2XStroke.clear(); mH2XDragStart=null; }
+	public H2XAnnotationMode h2xGetAnnotationMode(){ return mH2XAnnotationMode; }
+
+	private PointF h2xTouchToPage(float x,float y){
+		View v=mChildViews.get(mCurrent);
+		return v instanceof PageView ? ((PageView)v).h2xReaderPointToPage(x,y) : null;
+	}
+	private boolean h2xHandleAnnotationTouch(MotionEvent event){
+		if(mH2XAnnotationMode==H2XAnnotationMode.NONE) return false;
+
+		// H2X v0.4.1: one finger annotates; two or more fingers always return
+		// control to the normal ReaderView gesture stack for pinch zoom + pan.
+		if(event.getPointerCount() >= 2){
+			mH2XStroke.clear();
+			mH2XDragStart=null;
+			return false;
+		}
+
+		PointF p=h2xTouchToPage(event.getX(),event.getY()); if(p==null) return true;
+		int a=event.getActionMasked();
+		if(mH2XAnnotationMode==H2XAnnotationMode.NOTE){
+			if(a==MotionEvent.ACTION_UP && mH2XAnnotationListener!=null) mH2XAnnotationListener.onNote(mCurrent,p);
+			return true;
+		}
+		if(mH2XAnnotationMode==H2XAnnotationMode.INK){
+			if(a==MotionEvent.ACTION_DOWN){mH2XStroke.clear();mH2XStroke.add(p);}
+			else if(a==MotionEvent.ACTION_MOVE){mH2XStroke.add(p);}
+			else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
+				mH2XStroke.add(p);
+				if(mH2XAnnotationListener!=null && mH2XStroke.size()>1)
+					mH2XAnnotationListener.onInk(mCurrent,mH2XStroke.toArray(new PointF[mH2XStroke.size()]));
+				mH2XStroke.clear();
+			}
+			return true;
+		}
+		if(a==MotionEvent.ACTION_DOWN) mH2XDragStart=p;
+		else if(a==MotionEvent.ACTION_UP || a==MotionEvent.ACTION_CANCEL){
+			if(mH2XDragStart!=null && mH2XAnnotationListener!=null)
+				mH2XAnnotationListener.onMarkup(mCurrent,mH2XAnnotationMode,mH2XDragStart,p);
+			mH2XDragStart=null;
+		}
+		return true;
+	}
 
 	private Context mContext;
 	private boolean mLinksEnabled = false;
@@ -45,7 +103,7 @@ public class ReaderView
 	private static final float MIN_SCALE        = 1.0f;
 	private static final float MAX_SCALE        = 64.0f;
 
-	private static final boolean HORIZONTAL_SCROLLING = true;
+	private boolean mHorizontalScrolling = true;
 
 	private PageAdapter           mAdapter;
 	protected int               mCurrent;    // Adapter's index for the current view
@@ -95,6 +153,7 @@ public class ReaderView
 	{
 		mContext = context;
 		mGestureDetector = new GestureDetector(context, this);
+		mGestureDetector.setOnDoubleTapListener(this);
 		mScaleGestureDetector = new ScaleGestureDetector(context, this);
 		mScroller = new Scroller(context);
 		mStepper = new Stepper(this, this);
@@ -134,6 +193,45 @@ public class ReaderView
 
 	public int getDisplayedViewIndex() {
 		return mCurrent;
+	}
+
+
+	/**
+	 * H2X Reader helpers. The base MuPDF ReaderView always measures a page
+	 * with "fit page" semantics at mScale == 1.0. These helpers expose the
+	 * two view modes used by the H2X UI without touching the rendering core.
+	 */
+	public void h2xFitPage() {
+		mScale = 1.0f;
+		mXScroll = 0;
+		mYScroll = 0;
+		mResetLayout = true;
+		requestLayout();
+	}
+
+	public void h2xFitWidth() {
+		View current = mChildViews.get(mCurrent);
+		if (current == null || getWidth() <= 0 || current.getMeasuredWidth() <= 0)
+			return;
+		float factor = (float)getWidth() / (float)current.getMeasuredWidth();
+		mScale = Math.min(Math.max(mScale * factor, MIN_SCALE), MAX_SCALE);
+		mXScroll = 0;
+		mYScroll = 0;
+		mResetLayout = true;
+		requestLayout();
+	}
+
+
+	public void h2xSetHorizontalScrolling(boolean horizontal) {
+		mHorizontalScrolling = horizontal;
+		mXScroll = 0;
+		mYScroll = 0;
+		mResetLayout = true;
+		requestLayout();
+	}
+
+	public boolean h2xIsHorizontalScrolling() {
+		return mHorizontalScrolling;
 	}
 
 	public void setDisplayedViewIndex(int i) {
@@ -403,7 +501,7 @@ public class ReaderView
 			Rect bounds = getScrollBounds(v);
 			switch(directionOfTravel(velocityX, velocityY)) {
 			case MOVING_LEFT:
-				if (HORIZONTAL_SCROLLING && bounds.left >= 0) {
+				if (mHorizontalScrolling && bounds.left >= 0) {
 					// Fling off to the left bring next view onto screen
 					View vl = mChildViews.get(mCurrent+1);
 
@@ -414,7 +512,7 @@ public class ReaderView
 				}
 				break;
 			case MOVING_UP:
-				if (!HORIZONTAL_SCROLLING && bounds.top >= 0) {
+				if (!mHorizontalScrolling && bounds.top >= 0) {
 					// Fling off to the top bring next view onto screen
 					View vl = mChildViews.get(mCurrent+1);
 
@@ -425,7 +523,7 @@ public class ReaderView
 				}
 				break;
 			case MOVING_RIGHT:
-				if (HORIZONTAL_SCROLLING && bounds.right <= 0) {
+				if (mHorizontalScrolling && bounds.right <= 0) {
 					// Fling off to the right bring previous view onto screen
 					View vr = mChildViews.get(mCurrent-1);
 
@@ -436,7 +534,7 @@ public class ReaderView
 				}
 				break;
 			case MOVING_DOWN:
-				if (!HORIZONTAL_SCROLLING && bounds.bottom <= 0) {
+				if (!mHorizontalScrolling && bounds.bottom <= 0) {
 					// Fling off to the bottom bring previous view onto screen
 					View vr = mChildViews.get(mCurrent-1);
 
@@ -469,6 +567,33 @@ public class ReaderView
 
 		return true;
 	}
+
+	@Override
+	public boolean onDoubleTap(MotionEvent e) {
+		View v = mChildViews.get(mCurrent);
+		if (v == null) return true;
+
+		if (mScale > 1.05f) {
+			// Second double tap = zoom all / fit page.
+			h2xFitPage();
+			return true;
+		}
+
+		// First double tap = zoom into the exact point touched.
+		float targetScale = Math.min(2.5f, MAX_SCALE);
+		float factor = targetScale / Math.max(mScale, MIN_SCALE);
+		int viewFocusX = (int)e.getX() - (v.getLeft() + mXScroll);
+		int viewFocusY = (int)e.getY() - (v.getTop() + mYScroll);
+		mScale = targetScale;
+		mXScroll += viewFocusX - Math.round(viewFocusX * factor);
+		mYScroll += viewFocusY - Math.round(viewFocusY * factor);
+		mResetLayout = false;
+		requestLayout();
+		return true;
+	}
+
+	@Override public boolean onDoubleTapEvent(MotionEvent e) { return true; }
+	@Override public boolean onSingleTapConfirmed(MotionEvent e) { return true; }
 
 	public void onLongPress(MotionEvent e) { }
 
@@ -535,6 +660,7 @@ public class ReaderView
 
 	@Override
 	public boolean onTouchEvent(MotionEvent event) {
+		if (h2xHandleAnnotationTouch(event)) return true;
 		if ((event.getAction() & event.getActionMasked()) == MotionEvent.ACTION_DOWN)
 		{
 			tapDisabled = false;
@@ -609,7 +735,7 @@ public class ReaderView
 				cvOffset = subScreenSizeOffset(cv);
 				// cv.getRight() may be out of date with the current scale
 				// so add left to the measured width for the correct position
-				if (HORIZONTAL_SCROLLING)
+				if (mHorizontalScrolling)
 					move = cv.getLeft() + cv.getMeasuredWidth() + cvOffset.x + GAP/2 + mXScroll < getWidth()/2;
 				else
 					move = cv.getTop() + cv.getMeasuredHeight() + cvOffset.y + GAP/2 + mYScroll < getHeight()/2;
@@ -624,7 +750,7 @@ public class ReaderView
 					onMoveToChild(mCurrent);
 				}
 
-				if (HORIZONTAL_SCROLLING)
+				if (mHorizontalScrolling)
 					move = cv.getLeft() - cvOffset.x - GAP/2 + mXScroll >= getWidth()/2;
 				else
 					move = cv.getTop() - cvOffset.y - GAP/2 + mYScroll >= getHeight()/2;
@@ -702,13 +828,13 @@ public class ReaderView
 			cvLeft += corr.x;
 			cvTop += corr.y;
 			cvBottom += corr.y;
-		} else if (HORIZONTAL_SCROLLING && cv.getMeasuredHeight() <= getHeight()) {
+		} else if (mHorizontalScrolling && cv.getMeasuredHeight() <= getHeight()) {
 			// When the current view is as small as the screen in height, clamp
 			// it vertically
 			Point corr = getCorrection(getScrollBounds(cvLeft, cvTop, cvRight, cvBottom));
 			cvTop += corr.y;
 			cvBottom += corr.y;
-		} else if (!HORIZONTAL_SCROLLING && cv.getMeasuredWidth() <= getWidth()) {
+		} else if (!mHorizontalScrolling && cv.getMeasuredWidth() <= getWidth()) {
 			// When the current view is as small as the screen in width, clamp
 			// it horizontally
 			Point corr = getCorrection(getScrollBounds(cvLeft, cvTop, cvRight, cvBottom));
@@ -721,7 +847,7 @@ public class ReaderView
 		if (mCurrent > 0) {
 			View lv = getOrCreateChild(mCurrent - 1);
 			Point leftOffset = subScreenSizeOffset(lv);
-			if (HORIZONTAL_SCROLLING)
+			if (mHorizontalScrolling)
 			{
 				int gap = leftOffset.x + GAP + cvOffset.x;
 				lv.layout(cvLeft - lv.getMeasuredWidth() - gap,
@@ -740,7 +866,7 @@ public class ReaderView
 		if (mCurrent + 1 < mAdapter.getCount()) {
 			View rv = getOrCreateChild(mCurrent + 1);
 			Point rightOffset = subScreenSizeOffset(rv);
-			if (HORIZONTAL_SCROLLING)
+			if (mHorizontalScrolling)
 			{
 				int gap = cvOffset.x + GAP + rightOffset.x;
 				rv.layout(cvRight + gap,

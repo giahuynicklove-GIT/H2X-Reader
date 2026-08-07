@@ -7,6 +7,10 @@ import com.artifex.mupdf.fitz.Link;
 import com.artifex.mupdf.fitz.Matrix;
 import com.artifex.mupdf.fitz.Outline;
 import com.artifex.mupdf.fitz.Page;
+import com.artifex.mupdf.fitz.PDFAnnotation;
+import com.artifex.mupdf.fitz.PDFDocument;
+import com.artifex.mupdf.fitz.PDFPage;
+import com.artifex.mupdf.fitz.Point;
 import com.artifex.mupdf.fitz.Quad;
 import com.artifex.mupdf.fitz.Rect;
 import com.artifex.mupdf.fitz.RectI;
@@ -235,6 +239,138 @@ public class MuPDFCore
 
 	public synchronized boolean wasOutlineTruncated() {
 		return outlineTruncated;
+	}
+
+
+	/* H2X Reader v0.4: MuPDF-backed PDF annotation bridge. */
+	private PDFDocument h2xPdf() {
+		if (doc == null || !doc.isPDF()) return null;
+		return doc.asPDF();
+	}
+
+	public synchronized boolean h2xCanAnnotate() {
+		try { return doc != null && doc.isPDF() && doc.hasPermission(Document.PERMISSION_ANNOTATE); }
+		catch (Exception e) { return false; }
+	}
+
+	public synchronized void h2xEnableJournal() {
+		try {
+			PDFDocument pdf = h2xPdf();
+			if (pdf != null) pdf.enableJournal();
+		} catch (Exception e) { Log.w(APP, "Unable to enable PDF journal", e); }
+	}
+
+	private void h2xBegin(PDFDocument pdf, String name) { try { pdf.beginOperation(name); } catch (Exception ignored) {} }
+	private void h2xEnd(PDFDocument pdf) { try { pdf.endOperation(); } catch (Exception ignored) {} }
+	private void h2xAbandon(PDFDocument pdf) { try { pdf.abandonOperation(); } catch (Exception ignored) {} }
+
+	private void h2xInvalidatePageCache(int pageNum) {
+		if (pageNum == currentPage) {
+			if (displayList != null) displayList.destroy();
+			displayList = null;
+			if (page != null) page.destroy();
+			page = null;
+			currentPage = -1;
+		}
+	}
+
+	public synchronized boolean h2xAddInk(int pageNum, PointF[] points, float[] color, float width) {
+		PDFDocument pdf = h2xPdf();
+		if (pdf == null || points == null || points.length < 2) return false;
+		PDFPage p = null;
+		try {
+			h2xBegin(pdf, "H2X Draw");
+			p = (PDFPage)pdf.loadPage(pageNum);
+			PDFAnnotation a = p.createAnnotation(PDFAnnotation.TYPE_INK);
+			Point[] stroke = new Point[points.length];
+			for (int i=0;i<points.length;i++) stroke[i] = new Point(points[i].x, points[i].y);
+			a.addInkList(stroke);
+			a.setColor(color != null ? color : new float[]{1.0f,0.42f,0.0f});
+			a.setBorderWidth(Math.max(0.5f, width));
+			a.setOpacity(0.95f);
+			a.update();
+			p.update();
+			h2xEnd(pdf);
+			h2xInvalidatePageCache(pageNum);
+			return true;
+		} catch (Exception e) {
+			h2xAbandon(pdf);
+			Log.e(APP, "Unable to add ink annotation", e);
+			return false;
+		} finally { if (p != null) p.destroy(); }
+	}
+
+	public synchronized boolean h2xAddMarkup(int pageNum, PointF a, PointF b, int type, float[] color) {
+		PDFDocument pdf = h2xPdf();
+		if (pdf == null || a == null || b == null) return false;
+		PDFPage p = null;
+		try {
+			h2xBegin(pdf, "H2X Markup");
+			p = (PDFPage)pdf.loadPage(pageNum);
+			float x0=Math.min(a.x,b.x), y0=Math.min(a.y,b.y), x1=Math.max(a.x,b.x), y1=Math.max(a.y,b.y);
+			if (Math.abs(x1-x0)<2 || Math.abs(y1-y0)<2) { h2xAbandon(pdf); return false; }
+			PDFAnnotation annot = p.createAnnotation(type);
+			annot.setQuadPoints(new Quad[]{new Quad(new Rect(x0,y0,x1,y1))});
+			annot.setColor(color != null ? color : new float[]{1.0f,0.85f,0.15f});
+			annot.setOpacity(type == PDFAnnotation.TYPE_HIGHLIGHT ? 0.42f : 0.95f);
+			annot.update();
+			p.update();
+			h2xEnd(pdf);
+			h2xInvalidatePageCache(pageNum);
+			return true;
+		} catch (Exception e) {
+			h2xAbandon(pdf);
+			Log.e(APP, "Unable to add markup annotation", e);
+			return false;
+		} finally { if (p != null) p.destroy(); }
+	}
+
+	public synchronized boolean h2xAddTextNote(int pageNum, PointF at, String text) {
+		PDFDocument pdf = h2xPdf();
+		if (pdf == null || at == null || text == null || text.trim().length()==0) return false;
+		PDFPage p = null;
+		try {
+			h2xBegin(pdf, "H2X Note");
+			p = (PDFPage)pdf.loadPage(pageNum);
+			PDFAnnotation annot = p.createAnnotation(PDFAnnotation.TYPE_TEXT);
+			annot.setRect(new Rect(at.x, at.y, at.x+26, at.y+26));
+			annot.setContents(text.trim());
+			annot.setColor(new float[]{1.0f,0.72f,0.10f});
+			annot.setOpacity(1.0f);
+			annot.update();
+			p.update();
+			h2xEnd(pdf);
+			h2xInvalidatePageCache(pageNum);
+			return true;
+		} catch (Exception e) {
+			h2xAbandon(pdf);
+			Log.e(APP, "Unable to add note annotation", e);
+			return false;
+		} finally { if (p != null) p.destroy(); }
+	}
+
+	public synchronized boolean h2xUndo() {
+		try {
+			PDFDocument pdf=h2xPdf(); if (pdf==null || !pdf.canUndo()) return false;
+			pdf.undo(); currentPage=-1; if(displayList!=null){displayList.destroy();displayList=null;} return true;
+		} catch(Exception e){ Log.e(APP,"Undo failed",e); return false; }
+	}
+	public synchronized boolean h2xRedo() {
+		try {
+			PDFDocument pdf=h2xPdf(); if (pdf==null || !pdf.canRedo()) return false;
+			pdf.redo(); currentPage=-1; if(displayList!=null){displayList.destroy();displayList=null;} return true;
+		} catch(Exception e){ Log.e(APP,"Redo failed",e); return false; }
+	}
+	public synchronized boolean h2xHasUnsavedChanges() {
+		try { PDFDocument pdf=h2xPdf(); return pdf!=null && pdf.hasUnsavedChanges(); }
+		catch(Exception e){ return false; }
+	}
+	public synchronized boolean h2xSaveToFile(String filename) {
+		try {
+			PDFDocument pdf=h2xPdf(); if(pdf==null) return false;
+			pdf.save(filename,"garbage=deduplicate,compress,appearance=yes");
+			return true;
+		} catch(Exception e){ Log.e(APP,"Save failed",e); return false; }
 	}
 
 	public synchronized boolean needsPassword() {

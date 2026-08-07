@@ -1,12 +1,17 @@
 package com.artifex.mupdf.viewer.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Bitmap;
+import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -15,8 +20,11 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
-import android.widget.ImageButton;
+import android.widget.GridView;
+import android.widget.ImageView;
+import android.util.LruCache;
 import android.widget.ListView;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -25,50 +33,79 @@ import com.artifex.mupdf.viewer.DocumentActivity;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Date;
 import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class LibraryActivity extends Activity {
     private static final int FILE_REQUEST = 42;
     private static final String PREFS = "h2x_reader_library";
     private static final String KEY_RECENTS = "recent_documents";
+    private static final int ACCENT = Color.rgb(255, 106, 0);
+    private static final int MUTED = Color.rgb(155, 157, 163);
+    private static final int TEXT = Color.rgb(245, 245, 245);
 
     private final ArrayList<RecentDocument> allDocuments = new ArrayList<>();
     private final ArrayList<RecentDocument> visibleDocuments = new ArrayList<>();
     private DocumentAdapter adapter;
     private ListView documentList;
+    private GridView documentGrid;
     private View emptyState;
     private EditText searchField;
+    private TextView emptyTitle, emptySubtitle, sortLabel, viewToggle;
+    private ImageView navLibraryIcon, navRecentIcon, navFavoritesIcon, navSettingsIcon;
+    private TextView navLibraryText, navRecentText, navFavoritesText, navSettingsText;
     private String filter = "all";
+    private String sortMode = "recent";
+    private boolean gridMode = false;
+    private final ExecutorService thumbnailExecutor = Executors.newFixedThreadPool(2);
+    private final LruCache<String, Bitmap> thumbnailCache = new LruCache<String, Bitmap>(16 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap value) {
+            return value == null ? 0 : value.getByteCount() / 1024;
+        }
+    };
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(Color.rgb(8, 9, 10));
+        getWindow().setNavigationBarColor(Color.rgb(8, 9, 10));
         setContentView(R.layout.library_activity);
 
         documentList = findViewById(R.id.documentList);
+        documentGrid = findViewById(R.id.documentGrid);
         emptyState = findViewById(R.id.emptyState);
+        emptyTitle = findViewById(R.id.emptyTitle);
+        emptySubtitle = findViewById(R.id.emptySubtitle);
         searchField = findViewById(R.id.searchField);
+        navLibraryIcon = findViewById(R.id.navLibraryIcon);
+        navRecentIcon = findViewById(R.id.navRecentIcon);
+        navFavoritesIcon = findViewById(R.id.navFavoritesIcon);
+        navSettingsIcon = findViewById(R.id.navSettingsIcon);
+        navLibraryText = findViewById(R.id.navLibraryText);
+        navRecentText = findViewById(R.id.navRecentText);
+        navFavoritesText = findViewById(R.id.navFavoritesText);
+        navSettingsText = findViewById(R.id.navSettingsText);
+        sortLabel = findViewById(R.id.sortLabel);
+        viewToggle = findViewById(R.id.viewToggle);
+
         adapter = new DocumentAdapter(this, visibleDocuments);
         documentList.setAdapter(adapter);
+        documentGrid.setAdapter(adapter);
+        documentList.setItemsCanFocus(false);
 
         findViewById(R.id.openButton).setOnClickListener(v -> pickDocument());
-        findViewById(R.id.menuButton).setOnClickListener(v -> Toast.makeText(this, "H2X Reader", Toast.LENGTH_SHORT).show());
-        findViewById(R.id.searchButtonHome).setOnClickListener(v -> {
-            searchField.setVisibility(searchField.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-            if (searchField.getVisibility() == View.VISIBLE) searchField.requestFocus();
-        });
+        findViewById(R.id.menuButton).setOnClickListener(this::showMainMenu);
+        findViewById(R.id.searchButtonHome).setOnClickListener(v -> toggleSearch());
+        sortLabel.setOnClickListener(this::showSortMenu);
+        viewToggle.setOnClickListener(v -> toggleViewMode());
 
-        findViewById(R.id.filterAll).setOnClickListener(v -> setFilter("all"));
-        findViewById(R.id.filterPdf).setOnClickListener(v -> setFilter("pdf"));
-        findViewById(R.id.filterFavorites).setOnClickListener(v -> setFilter("favorites"));
-        findViewById(R.id.filterRecent).setOnClickListener(v -> setFilter("recent"));
         findViewById(R.id.navLibrary).setOnClickListener(v -> setFilter("all"));
         findViewById(R.id.navRecent).setOnClickListener(v -> setFilter("recent"));
         findViewById(R.id.navFavorites).setOnClickListener(v -> setFilter("favorites"));
-        findViewById(R.id.navSettings).setOnClickListener(v -> Toast.makeText(this, "Cài đặt sẽ được mở rộng ở bản tiếp theo", Toast.LENGTH_SHORT).show());
+        findViewById(R.id.navSettings).setOnClickListener(v -> showSettings());
 
         searchField.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -77,12 +114,152 @@ public class LibraryActivity extends Activity {
         });
 
         documentList.setOnItemClickListener((parent, view, position, id) -> openDocument(visibleDocuments.get(position)));
+        documentList.setOnItemLongClickListener((parent, view, position, id) -> {
+            showDocumentMenu(view, visibleDocuments.get(position));
+            return true;
+        });
+        documentGrid.setOnItemClickListener((parent, view, position, id) -> openDocument(visibleDocuments.get(position)));
+        documentGrid.setOnItemLongClickListener((parent, view, position, id) -> {
+            showDocumentMenu(view, visibleDocuments.get(position));
+            return true;
+        });
+
         loadRecents();
+        updateSelectedState();
     }
 
     @Override protected void onResume() {
         super.onResume();
         loadRecents();
+    }
+
+    private void toggleSearch() {
+        boolean show = searchField.getVisibility() != View.VISIBLE;
+        searchField.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (show) {
+            searchField.requestFocus();
+        } else {
+            searchField.setText("");
+        }
+    }
+
+    private void showMainMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Mở PDF");
+        menu.getMenu().add("Xóa danh sách gần đây");
+        menu.getMenu().add("Giới thiệu H2X Reader");
+        menu.setOnMenuItemClickListener(item -> {
+            String title = item.getTitle().toString();
+            if ("Mở PDF".equals(title)) { pickDocument(); return true; }
+            if ("Xóa danh sách gần đây".equals(title)) { confirmClearRecents(); return true; }
+            if ("Giới thiệu H2X Reader".equals(title)) {
+                new AlertDialog.Builder(this)
+                        .setTitle("H2X Reader")
+                        .setMessage("PDF Reader offline • MuPDF engine\nH2X Reader v0.3")
+                        .setPositiveButton("OK", null)
+                        .show();
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void showDocumentMenu(View anchor, RecentDocument doc) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add(doc.favorite ? "Bỏ yêu thích" : "Thêm vào yêu thích");
+        menu.getMenu().add("Chia sẻ");
+        menu.getMenu().add("Mở bằng ứng dụng khác");
+        menu.getMenu().add("Xóa khỏi gần đây");
+        menu.setOnMenuItemClickListener(item -> {
+            String title = item.getTitle().toString();
+            if (title.contains("yêu thích")) {
+                toggleFavorite(doc);
+                return true;
+            }
+            if ("Chia sẻ".equals(title)) { shareDocument(doc); return true; }
+            if ("Mở bằng ứng dụng khác".equals(title)) { openDocumentExternally(doc); return true; }
+            if ("Xóa khỏi gần đây".equals(title)) {
+                removeDocument(doc);
+                return true;
+            }
+            return false;
+        });
+        menu.show();
+    }
+
+    private void showSortMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Gần đây nhất");
+        menu.getMenu().add("Tên A → Z");
+        menu.getMenu().add("Dung lượng lớn nhất");
+        menu.setOnMenuItemClickListener(item -> {
+            String title = item.getTitle().toString();
+            if ("Tên A → Z".equals(title)) sortMode = "name";
+            else if ("Dung lượng lớn nhất".equals(title)) sortMode = "size";
+            else sortMode = "recent";
+            updateSortLabel();
+            applyFilter();
+            return true;
+        });
+        menu.show();
+    }
+
+    private void updateSortLabel() {
+        if (sortLabel == null) return;
+        if ("name".equals(sortMode)) sortLabel.setText("Sắp xếp: Tên A → Z");
+        else if ("size".equals(sortMode)) sortLabel.setText("Sắp xếp: Dung lượng");
+        else sortLabel.setText("Sắp xếp: Gần đây nhất");
+    }
+
+    private void toggleViewMode() {
+        gridMode = !gridMode;
+        documentList.setVisibility(gridMode ? View.GONE : View.VISIBLE);
+        documentGrid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
+        viewToggle.setText(gridMode ? "☰" : "☷");
+        adapter.notifyDataSetChanged();
+    }
+
+    private void shareDocument(RecentDocument doc) {
+        try {
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/pdf");
+            share.putExtra(Intent.EXTRA_STREAM, Uri.parse(doc.uri));
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Chia sẻ PDF"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Không thể chia sẻ tài liệu", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void openDocumentExternally(RecentDocument doc) {
+        try {
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(Uri.parse(doc.uri), "application/pdf");
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(view, "Mở bằng ứng dụng khác"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Không tìm thấy ứng dụng phù hợp", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showSettings() {
+        new AlertDialog.Builder(this)
+                .setTitle("Cài đặt")
+                .setItems(new String[]{"Giao diện: Tối", "Engine: MuPDF", "Phiên bản: H2X Reader v0.3"}, null)
+                .setPositiveButton("Đóng", null)
+                .show();
+    }
+
+    private void confirmClearRecents() {
+        new AlertDialog.Builder(this)
+                .setTitle("Xóa danh sách gần đây?")
+                .setMessage("File PDF trên thiết bị sẽ không bị xóa.")
+                .setNegativeButton("Hủy", null)
+                .setPositiveButton("Xóa", (d, w) -> {
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove(KEY_RECENTS).apply();
+                    loadRecents();
+                }).show();
     }
 
     private void pickDocument() {
@@ -108,7 +285,7 @@ public class LibraryActivity extends Activity {
     private RecentDocument rememberDocument(Uri uri, String mime) {
         String name = queryDisplayName(uri);
         if (name == null || name.trim().isEmpty()) name = uri.getLastPathSegment() == null ? "Document.pdf" : uri.getLastPathSegment();
-        RecentDocument doc = new RecentDocument(uri.toString(), name, mime == null ? "application/pdf" : mime, System.currentTimeMillis(), false);
+        RecentDocument doc = new RecentDocument(uri.toString(), name, mime == null ? "application/pdf" : mime, System.currentTimeMillis(), false, querySize(uri));
         for (RecentDocument old : allDocuments) if (old.uri.equals(doc.uri)) doc.favorite = old.favorite;
         saveDocument(doc);
         loadRecents();
@@ -116,13 +293,29 @@ public class LibraryActivity extends Activity {
     }
 
     private void openDocument(RecentDocument doc) {
-        doc.lastOpened = System.currentTimeMillis();
-        saveDocument(doc);
-        Intent intent = new Intent(this, DocumentActivity.class);
-        intent.setAction(Intent.ACTION_VIEW);
-        intent.setDataAndType(Uri.parse(doc.uri), doc.mime);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        startActivity(intent);
+        try {
+            Uri uri = Uri.parse(doc.uri);
+            // Verify that the persisted SAF Uri is still readable before launching.
+            // This also gives a friendly error instead of a blank viewer if Android revoked access.
+            if ("content".equalsIgnoreCase(uri.getScheme())) {
+                ParcelFileDescriptor probe = null;
+                try {
+                    probe = getContentResolver().openFileDescriptor(uri, "r");
+                    if (probe == null) throw new Exception("Cannot open document");
+                } finally {
+                    if (probe != null) try { probe.close(); } catch (Exception ignored) {}
+                }
+            }
+            doc.lastOpened = System.currentTimeMillis();
+            saveDocument(doc);
+            Intent intent = new Intent(this, DocumentActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, doc.mime == null ? "application/pdf" : doc.mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "Không thể mở file. Hãy chọn lại file PDF để cấp quyền truy cập.", Toast.LENGTH_LONG).show();
+        }
     }
 
     private String queryDisplayName(Uri uri) {
@@ -135,9 +328,36 @@ public class LibraryActivity extends Activity {
         return null;
     }
 
+    private long querySize(Uri uri) {
+        Cursor cursor = null;
+        try {
+            cursor = getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) return cursor.getLong(0);
+        } catch (Exception ignored) {}
+        finally { if (cursor != null) cursor.close(); }
+        return -1L;
+    }
+
     private void setFilter(String value) {
         filter = value;
+        updateSelectedState();
         applyFilter();
+    }
+
+    private void updateSelectedState() {
+        boolean library = "all".equals(filter);
+        boolean recent = "recent".equals(filter);
+        boolean favorites = "favorites".equals(filter);
+        tintNav(navLibraryIcon, navLibraryText, library);
+        tintNav(navRecentIcon, navRecentText, recent);
+        tintNav(navFavoritesIcon, navFavoritesText, favorites);
+        tintNav(navSettingsIcon, navSettingsText, false);
+    }
+
+    private void tintNav(ImageView icon, TextView label, boolean selected) {
+        int color = selected ? ACCENT : MUTED;
+        icon.setColorFilter(color);
+        label.setTextColor(color);
     }
 
     private void loadRecents() {
@@ -145,9 +365,11 @@ public class LibraryActivity extends Activity {
         Set<String> rows = getSharedPreferences(PREFS, MODE_PRIVATE).getStringSet(KEY_RECENTS, new HashSet<>());
         for (String row : rows) {
             RecentDocument d = RecentDocument.decode(row);
-            if (d != null) allDocuments.add(d);
+            if (d != null) {
+                if (d.size < 0) d.size = querySize(Uri.parse(d.uri));
+                allDocuments.add(d);
+            }
         }
-        Collections.sort(allDocuments, (a, b) -> Long.compare(b.lastOpened, a.lastOpened));
         applyFilter();
     }
 
@@ -155,12 +377,35 @@ public class LibraryActivity extends Activity {
         visibleDocuments.clear();
         String q = searchField == null ? "" : searchField.getText().toString().trim().toLowerCase(Locale.ROOT);
         for (RecentDocument d : allDocuments) {
-            boolean include = !"favorites".equals(filter) || d.favorite;
+            boolean include = true;
+            if ("favorites".equals(filter)) include = d.favorite;
             if (include && !q.isEmpty()) include = d.name.toLowerCase(Locale.ROOT).contains(q);
             if (include) visibleDocuments.add(d);
         }
+        if ("name".equals(sortMode)) {
+            Collections.sort(visibleDocuments, (a, b) -> a.name.compareToIgnoreCase(b.name));
+        } else if ("size".equals(sortMode)) {
+            Collections.sort(visibleDocuments, (a, b) -> Long.compare(b.size, a.size));
+        } else {
+            Collections.sort(visibleDocuments, (a, b) -> Long.compare(b.lastOpened, a.lastOpened));
+        }
         if (adapter != null) adapter.notifyDataSetChanged();
-        if (emptyState != null) emptyState.setVisibility(visibleDocuments.isEmpty() ? View.VISIBLE : View.GONE);
+        boolean empty = visibleDocuments.isEmpty();
+        if (emptyState != null) emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) updateEmptyCopy();
+    }
+
+    private void updateEmptyCopy() {
+        if ("favorites".equals(filter)) {
+            emptyTitle.setText("Chưa có tài liệu yêu thích");
+            emptySubtitle.setText("Nhấn ☆ cạnh tài liệu để thêm vào yêu thích.");
+        } else if ("recent".equals(filter)) {
+            emptyTitle.setText("Chưa có tài liệu gần đây");
+            emptySubtitle.setText("Mở một file PDF để bắt đầu.");
+        } else {
+            emptyTitle.setText("Thư viện đang trống");
+            emptySubtitle.setText("Nhấn + để mở một file PDF.");
+        }
     }
 
     private void saveDocument(RecentDocument doc) {
@@ -175,6 +420,18 @@ public class LibraryActivity extends Activity {
         prefs.edit().putStringSet(KEY_RECENTS, next).apply();
     }
 
+    private void removeDocument(RecentDocument doc) {
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        Set<String> rows = new HashSet<>(prefs.getStringSet(KEY_RECENTS, new HashSet<>()));
+        Set<String> next = new HashSet<>();
+        for (String row : rows) {
+            RecentDocument d = RecentDocument.decode(row);
+            if (d != null && !d.uri.equals(doc.uri)) next.add(row);
+        }
+        prefs.edit().putStringSet(KEY_RECENTS, next).apply();
+        loadRecents();
+    }
+
     private void toggleFavorite(RecentDocument doc) {
         doc.favorite = !doc.favorite;
         saveDocument(doc);
@@ -182,30 +439,123 @@ public class LibraryActivity extends Activity {
     }
 
     private static class RecentDocument {
-        String uri, name, mime; long lastOpened; boolean favorite;
-        RecentDocument(String uri, String name, String mime, long lastOpened, boolean favorite) { this.uri=uri; this.name=name; this.mime=mime; this.lastOpened=lastOpened; this.favorite=favorite; }
-        String encode() { return Uri.encode(uri) + "|" + Uri.encode(name) + "|" + Uri.encode(mime) + "|" + lastOpened + "|" + (favorite ? "1" : "0"); }
+        String uri, name, mime; long lastOpened; boolean favorite; long size;
+        RecentDocument(String uri, String name, String mime, long lastOpened, boolean favorite, long size) {
+            this.uri=uri; this.name=name; this.mime=mime; this.lastOpened=lastOpened; this.favorite=favorite; this.size=size;
+        }
+        String encode() {
+            return Uri.encode(uri) + "|" + Uri.encode(name) + "|" + Uri.encode(mime) + "|" + lastOpened + "|" + (favorite ? "1" : "0") + "|" + size;
+        }
         static RecentDocument decode(String s) {
-            try { String[] p=s.split("\\|", -1); if (p.length<5) return null; return new RecentDocument(Uri.decode(p[0]), Uri.decode(p[1]), Uri.decode(p[2]), Long.parseLong(p[3]), "1".equals(p[4])); } catch(Exception e) { return null; }
+            try {
+                String[] p=s.split("\\|", -1);
+                if (p.length<5) return null;
+                long size = p.length >= 6 ? Long.parseLong(p[5]) : -1L;
+                return new RecentDocument(Uri.decode(p[0]), Uri.decode(p[1]), Uri.decode(p[2]), Long.parseLong(p[3]), "1".equals(p[4]), size);
+            } catch(Exception e) { return null; }
         }
     }
 
+    private String formatSize(long bytes) {
+        if (bytes <= 0) return "";
+        double mb = bytes / (1024.0 * 1024.0);
+        if (mb >= 1.0) return String.format(Locale.getDefault(), "%.1f MB", mb);
+        double kb = bytes / 1024.0;
+        return String.format(Locale.getDefault(), "%.0f KB", kb);
+    }
+
     private class DocumentAdapter extends BaseAdapter {
-        private final LayoutInflater inflater; private final ArrayList<RecentDocument> data;
+        private final LayoutInflater inflater;
+        private final ArrayList<RecentDocument> data;
         DocumentAdapter(Context c, ArrayList<RecentDocument> data) { inflater=LayoutInflater.from(c); this.data=data; }
         public int getCount(){ return data.size(); }
         public RecentDocument getItem(int p){ return data.get(p); }
         public long getItemId(int p){ return p; }
+
         public View getView(int position, View convertView, ViewGroup parent) {
-            View v = convertView == null ? inflater.inflate(R.layout.item_recent_document, parent, false) : convertView;
+            // The same adapter is attached to both ListView and GridView. Always inflate the
+            // correct row type so a recycled grid row can never become a broken list row.
+            View v = inflater.inflate(gridMode ? R.layout.item_grid_document : R.layout.item_recent_document, parent, false);
             TextView title=v.findViewById(R.id.docTitle), meta=v.findViewById(R.id.docMeta), star=v.findViewById(R.id.docFavorite);
             RecentDocument d=getItem(position);
             title.setText(d.name);
-            meta.setText(new SimpleDateFormat("dd/MM/yyyy  HH:mm", Locale.getDefault()).format(new Date(d.lastOpened)));
+            String when = new SimpleDateFormat("dd/MM/yyyy  HH:mm", Locale.getDefault()).format(new Date(d.lastOpened));
+            String sizeText = d.size > 0 ? formatSize(d.size) + "  •  " : "";
+            meta.setText("PDF  •  " + sizeText + when);
             star.setText(d.favorite ? "★" : "☆");
-            star.setTextColor(d.favorite ? 0xFFFF6A00 : 0xFF9B9DA3);
+            star.setTextColor(d.favorite ? ACCENT : MUTED);
+            star.setFocusable(false);
             star.setOnClickListener(x -> toggleFavorite(d));
+
+            // Explicit row click fixes ListView rows that previously lost clicks to the
+            // favorite child view. Grid and List now use the exact same open path.
+            v.setOnClickListener(x -> openDocument(d));
+            v.setOnLongClickListener(x -> { showDocumentMenu(v, d); return true; });
+
+            if (gridMode) bindThumbnail(v, d);
             return v;
         }
     }
+
+    private void bindThumbnail(View row, RecentDocument doc) {
+        ImageView preview = row.findViewById(R.id.docPreview);
+        TextView placeholder = row.findViewById(R.id.docPlaceholder);
+        if (preview == null) return;
+        preview.setTag(doc.uri);
+        Bitmap cached = thumbnailCache.get(doc.uri);
+        if (cached != null && !cached.isRecycled()) {
+            preview.setImageBitmap(cached);
+            preview.setVisibility(View.VISIBLE);
+            if (placeholder != null) placeholder.setVisibility(View.GONE);
+            return;
+        }
+        preview.setImageDrawable(null);
+        preview.setVisibility(View.INVISIBLE);
+        if (placeholder != null) placeholder.setVisibility(View.VISIBLE);
+        thumbnailExecutor.execute(() -> {
+            Bitmap bmp = renderFirstPageThumbnail(Uri.parse(doc.uri));
+            if (bmp == null) return;
+            thumbnailCache.put(doc.uri, bmp);
+            runOnUiThread(() -> {
+                Object tag = preview.getTag();
+                if (tag != null && doc.uri.equals(tag.toString())) {
+                    preview.setImageBitmap(bmp);
+                    preview.setVisibility(View.VISIBLE);
+                    if (placeholder != null) placeholder.setVisibility(View.GONE);
+                }
+            });
+        });
+    }
+
+    private Bitmap renderFirstPageThumbnail(Uri uri) {
+        ParcelFileDescriptor fd = null;
+        PdfRenderer renderer = null;
+        PdfRenderer.Page page = null;
+        try {
+            fd = getContentResolver().openFileDescriptor(uri, "r");
+            if (fd == null) return null;
+            renderer = new PdfRenderer(fd);
+            if (renderer.getPageCount() <= 0) return null;
+            page = renderer.openPage(0);
+            int width = 420;
+            int height = Math.max(120, Math.round(width * (page.getHeight() / (float)Math.max(1, page.getWidth()))));
+            height = Math.min(height, 560);
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.eraseColor(Color.WHITE);
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+            return bitmap;
+        } catch (Exception ignored) {
+            return null; // Password protected/unsupported files keep the PDF placeholder.
+        } finally {
+            if (page != null) try { page.close(); } catch (Exception ignored) {}
+            if (renderer != null) try { renderer.close(); } catch (Exception ignored) {}
+            if (fd != null) try { fd.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    @Override protected void onDestroy() {
+        thumbnailExecutor.shutdownNow();
+        super.onDestroy();
+    }
+
 }
