@@ -28,16 +28,15 @@
                 android:padding="9dp"
                 android:src="@drawable/ic_menu_h2x"/>
 
-            <TextView
+            <ImageView
                 android:id="@+id/h2xLogoBadge"
                 android:layout_width="54dp"
                 android:layout_height="54dp"
                 android:background="@drawable/logo_frame"
-                android:gravity="center"
-                android:text="H2X"
-                android:textColor="@color/h2x_text"
-                android:textSize="18sp"
-                android:textStyle="bold"/>
+                android:padding="3dp"
+                android:scaleType="centerInside"
+                android:contentDescription="H2X"
+                android:src="@drawable/h2x_reader_logo"/>
 
             <TextView
                 android:layout_width="0dp"
@@ -183,8 +182,8 @@
         android:background="@drawable/home_plus"
         android:contentDescription="Open PDF"
         android:elevation="8dp"
-        android:src="@android:drawable/ic_input_add"
-        android:tint="@android:color/white"/>
+        android:src="@drawable/ic_add_h2x"
+       />
 
     <LinearLayout
         android:id="@+id/bottomNav"
@@ -196,7 +195,7 @@
         android:orientation="horizontal">
 
         <LinearLayout android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/navLibraryIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_folder_h2x" android:tint="@color/h2x_accent"/>
+            <ImageView android:id="@+id/navLibraryIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_folder_h2x"/>
             <TextView android:id="@+id/navLibraryText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Thư viện" android:textColor="@color/h2x_accent" android:textSize="11sp"/>
         </LinearLayout>
         <LinearLayout android:id="@+id/navRecent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">

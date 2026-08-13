@@ -17,6 +17,9 @@ import android.content.res.Resources;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Bitmap;
+import android.graphics.Path;
+import android.graphics.Paint;
+import android.graphics.Canvas;
 import android.graphics.PointF;
 import android.graphics.Insets;
 import android.graphics.Rect;
@@ -48,6 +51,7 @@ import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.RelativeLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -65,6 +69,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -90,6 +95,8 @@ public class DocumentActivity extends Activity
 	private boolean      mButtonsVisible;
 	private EditText     mPasswordView;
 	private TextView     mDocNameView;
+	private PopupWindow mH2XToolHintPopup;
+	private Toast mH2XTransientToast;
 	private SeekBar      mPageSlider;
 	private int          mPageSliderRes;
 	private TextView     mPageNumberView;
@@ -118,7 +125,15 @@ public class DocumentActivity extends Activity
 	private ImageButton mBookmarkButton;
 	private ImageButton mMoreButton;
 	private View mAnnotationAction;
+	private View mEditAction;
 	private View mMoreAction;
+	private View mEditBar;
+	private ReaderView.H2XEditMode mH2XEditMode = ReaderView.H2XEditMode.NONE;
+	private static final int H2X_PICK_ADD_IMAGE_REQUEST=7010, H2X_PICK_REPLACE_IMAGE_REQUEST=7011, H2X_MERGE_PDF_REQUEST=7020, H2X_EXPORT_PAGES_REQUEST=7021, H2X_SIGNATURE_IMAGE_REQUEST=7022;
+	private byte[] mPendingEditImageBytes=null;
+	private int mPendingImagePage=-1; private PointF mPendingImagePoint=null;
+	private MuPDFCore.H2XImageBlockInfo mSelectedEditImage=null; private int mSelectedEditImagePage=-1;
+	private int mPendingExportFrom=-1,mPendingExportTo=-1;
 	private boolean mPresentationMode = false;
 	private static final int H2X_SAVE_AS_REQUEST = 7004;
 	private ReaderView.H2XAnnotationMode mH2XAnnotationMode = ReaderView.H2XAnnotationMode.NONE;
@@ -127,12 +142,20 @@ public class DocumentActivity extends Activity
 	private boolean mExitAfterSave = false;
 	private View mAnnotationBar;
 	private int mAnnotationSessionEdits = 0;
-	private View mNoteFormatBar;
+	
 	private String mNoteFontName = "Helvetica";
 	private float mNoteFontSize = 14f;
 	private boolean mNoteBold = false;
 	private boolean mNoteItalic = false;
 	private float[] mNoteTextColor = new float[]{1f,1f,1f};
+	private float[] mNoteBackgroundColor = new float[]{1f,.42f,0f}; // default H2X orange
+	private int mNoteAlignment = 0; // 0 left, 1 center, 2 right
+	private int mSelectedNotePage=-1,mSelectedNoteIndex=-1;
+	private MuPDFCore.H2XFreeTextInfo mSelectedNoteInfo=null;
+	private PopupWindow mNotePropertyPopup=null;
+	private View mToolOptionBar,mPenOptions,mHighlightOptions,mUnderlineOptions,mStrikeOptions,mTextOptions,mTopUndo,mTopRedo,mTopSave;
+	private float[] mPenColor=new float[]{1f,.42f,0f},mHighlightColor=new float[]{1f,.82f,.12f},mUnderlineColor=new float[]{1f,.42f,0f},mStrikeColor=new float[]{1f,.18f,.18f};
+	private float mPenWidth=2.2f,mHighlightOpacity=.45f,mUnderlineWidth=1.5f,mStrikeWidth=1.5f;
 
 	protected int mDisplayDPI;
 	private int mLayoutEM = 10;
@@ -426,15 +449,16 @@ public class DocumentActivity extends Activity
 			protected void onTapMainDocArea() {
 				if (!mButtonsVisible) {
 					showButtons();
-				} else {
-					if (mTopBarMode == TopBarMode.Main)
-						hideButtons();
+				} else if (mH2XAnnotationMode == ReaderView.H2XAnnotationMode.NONE && mH2XEditMode == ReaderView.H2XEditMode.NONE) {
+					if (mTopBarMode == TopBarMode.Main) hideButtons();
 				}
 			}
 
 			@Override
 			protected void onDocMotion() {
-				hideButtons();
+				// Keep navigation/edit controls visible while scrolling or pinch-zooming.
+				// Losing the top bar here made users unable to return/finish annotation mode.
+				if (!mButtonsVisible) showButtons();
 			}
 
 			@Override
@@ -449,17 +473,28 @@ public class DocumentActivity extends Activity
 			}
 		};
 		mDocView.setAdapter(new PageAdapter(this, core));
+		mDocView.h2xSetHorizontalScrolling(false);
+		mDocView.h2xSetContinuousVertical(true);
+		mDocView.post(() -> mDocView.h2xFitWidth());
 
 		mDocView.h2xSetAnnotationListener(new ReaderView.H2XAnnotationListener() {
-			@Override public void onInk(int page, PointF[] points) { h2xAfterAnnotation(core.h2xAddInk(page,points,mH2XAnnotationColor,2.2f)); }
+			@Override public void onInk(int page, PointF[] points) { h2xAfterAnnotation(core.h2xAddInk(page,points,mPenColor,mPenWidth)); }
 			@Override public void onMarkup(int page, ReaderView.H2XAnnotationMode mode, PointF start, PointF end) {
-				int type=PDFAnnotation.TYPE_HIGHLIGHT; float[] c=new float[]{1.0f,0.85f,0.15f};
-				if(mode==ReaderView.H2XAnnotationMode.UNDERLINE){type=PDFAnnotation.TYPE_UNDERLINE;c=mH2XAnnotationColor;}
-				else if(mode==ReaderView.H2XAnnotationMode.STRIKEOUT){type=PDFAnnotation.TYPE_STRIKE_OUT;c=new float[]{1.0f,0.18f,0.18f};}
-				h2xAfterAnnotation(core.h2xAddMarkup(page,start,end,type,c));
+				int type=PDFAnnotation.TYPE_HIGHLIGHT; float[] c=mHighlightColor; float opacity=mHighlightOpacity; float width=1f;
+				if(mode==ReaderView.H2XAnnotationMode.UNDERLINE){type=PDFAnnotation.TYPE_UNDERLINE;c=mUnderlineColor;opacity=.95f;width=mUnderlineWidth;}
+				else if(mode==ReaderView.H2XAnnotationMode.STRIKEOUT){type=PDFAnnotation.TYPE_STRIKE_OUT;c=mStrikeColor;opacity=.95f;width=mStrikeWidth;}
+				h2xAfterAnnotation(core.h2xAddMarkup(page,start,end,type,c,opacity,width));
 			}
 			@Override public void onNote(int page, PointF point) { showNoteDialog(page,point); }
+			@Override public void onNoteDoubleTap(int page, PointF point) { h2xHandleNoteDoubleTap(page,point); }
+			@Override public void onCallout(int page, PointF target, PointF boxPoint) { MuPDFCore.H2XFreeTextInfo hit=core.h2xFindFreeTextAt(page,boxPoint);if(hit!=null){h2xSelectNote(page,hit);showNotePropertyPopup();}else{h2xClearNoteSelection();showCalloutDialog(page,target,boxPoint);} }
+			@Override public void onNoteTap(int page, PointF point) { h2xHandleNoteTap(page,point); }
+			@Override public void onNoteLongPress(int page, PointF point) { h2xHandleNoteLongPress(page,point); }
+			@Override public void onNoteRectChanged(int page,int annotIndex,com.artifex.mupdf.fitz.Rect rect) { h2xCommitNoteRect(page,annotIndex,rect); }
+			@Override public void onNoteCalloutChanged(int page,int annotIndex,PointF target) { if(core.h2xUpdateFreeTextCalloutTarget(page,annotIndex,new com.artifex.mupdf.fitz.Point(target.x,target.y))){h2xAfterAnnotation(true);MuPDFCore.H2XFreeTextInfo u=core.h2xGetFreeText(page,annotIndex);if(u!=null)h2xSelectNote(page,u);} }
 		});
+
+		mDocView.h2xSetEditListener(new ReaderView.H2XEditListener(){public void onEditTap(int page,ReaderView.H2XEditMode mode,PointF point){h2xHandleEditTap(page,mode,point);}public void onEditRectChanged(int page,int annotIndex,com.artifex.mupdf.fitz.Rect rect){if(core.h2xUpdateImageStampRect(page,annotIndex,rect)){mDocView.h2xRefreshPreserveViewport();MuPDFCore.H2XImageStampInfo si=core.h2xFindImageStampAt(page,new PointF((rect.x0+rect.x1)/2f,(rect.y0+rect.y1)/2f));if(si!=null)mDocView.h2xSetSelectedEditObject(page,si.index,si.rect);}}});
 
 		mSearchTask = new SearchTask(this, core) {
 			@Override
@@ -519,8 +554,8 @@ public class DocumentActivity extends Activity
 		// Search invoking buttons are disabled while there is no text specified
 		mSearchBack.setEnabled(false);
 		mSearchFwd.setEnabled(false);
-		mSearchBack.setColorFilter(Color.argb(255, 128, 128, 128));
-		mSearchFwd.setColorFilter(Color.argb(255, 128, 128, 128));
+		mSearchBack.setAlpha(0.45f);
+		mSearchFwd.setAlpha(0.45f);
 
 		// React to interaction with the text widget
 		mSearchText.addTextChangedListener(new TextWatcher() {
@@ -575,14 +610,17 @@ public class DocumentActivity extends Activity
 		// the former link/page action becomes a real thumbnail navigator.
 		mDocView.setLinksEnabled(true);
 		mLinkButton.setOnClickListener(new View.OnClickListener() {
-			public void onClick(View v) {
-				showThumbnailNavigator();
-			}
+			public void onClick(View v) { showPageManager(); }
 		});
 
-		if (mBackButton != null) mBackButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { requestDocumentExit(); } });
+		if (mBackButton != null) mBackButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) {
+			if(mH2XEditMode!=ReaderView.H2XEditMode.NONE || (mEditBar!=null && mEditBar.getVisibility()==View.VISIBLE)) closeEditToolbar();
+			else if(mH2XAnnotationMode!=ReaderView.H2XAnnotationMode.NONE || (mAnnotationBar!=null && mAnnotationBar.getVisibility()==View.VISIBLE)) confirmLeaveAnnotationMode();
+			else requestDocumentExit();
+		} });
 		if (mBookmarkButton != null) mBookmarkButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { toggleBookmark(); } });
 		if (mAnnotationAction != null) mAnnotationAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { enterAnnotationToolbar(); } });
+		if (mEditAction != null) mEditAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { enterEditToolbar(); } });
 		View.OnClickListener moreListener = new View.OnClickListener() { public void onClick(View v) { showH2XMoreMenu(v); } };
 		if (mMoreButton != null) mMoreButton.setOnClickListener(moreListener);
 		if (mMoreAction != null) mMoreAction.setOnClickListener(moreListener);
@@ -622,7 +660,7 @@ public class DocumentActivity extends Activity
 		mOutlineButton.setOnClickListener(new View.OnClickListener() {
 			public void onClick(View v) {
 				if (!core.hasOutline()) {
-					Toast.makeText(DocumentActivity.this, "Tài liệu này không có mục lục", Toast.LENGTH_SHORT).show();
+					new AlertDialog.Builder(DocumentActivity.this).setTitle("Mục lục").setMessage("Tài liệu này không có mục lục được nhúng trong PDF.").setPositiveButton("Đóng",null).show();
 					return;
 				}
 				boolean outlineTruncated = false;
@@ -631,7 +669,7 @@ public class DocumentActivity extends Activity
 					outlineTruncated = core.wasOutlineTruncated();
 				}
 				if (mFlatOutline == null || mFlatOutline.isEmpty()) {
-					Toast.makeText(DocumentActivity.this, "Tài liệu này không có mục lục", Toast.LENGTH_SHORT).show();
+					new AlertDialog.Builder(DocumentActivity.this).setTitle("Mục lục").setMessage("Tài liệu này không có mục lục được nhúng trong PDF.").setPositiveButton("Đóng",null).show();
 					return;
 				}
 				Intent intent = new Intent(DocumentActivity.this, OutlineActivity.class);
@@ -641,7 +679,7 @@ public class DocumentActivity extends Activity
 				intent.putExtra("PALLETBUNDLE", Pallet.sendBundle(bundle));
 				startActivityForResult(intent, OUTLINE_REQUEST);
 				if (outlineTruncated)
-					Toast.makeText(DocumentActivity.this, "Mục lục quá dài, đã rút gọn", Toast.LENGTH_SHORT).show();
+					new AlertDialog.Builder(DocumentActivity.this).setTitle("Mục lục").setMessage("Mục lục quá dài nên H2X Reader đã rút gọn danh sách.").setPositiveButton("OK",null).show();
 			}
 		});
 
@@ -689,6 +727,25 @@ public class DocumentActivity extends Activity
 
 	@Override
 	protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+		if((requestCode==H2X_PICK_ADD_IMAGE_REQUEST||requestCode==H2X_PICK_REPLACE_IMAGE_REQUEST)&&resultCode==RESULT_OK&&data!=null&&data.getData()!=null){
+			byte[] bytes=h2xReadUriBytes(data.getData());
+			if(bytes==null||bytes.length==0){Toast.makeText(this,"Không đọc được ảnh",Toast.LENGTH_LONG).show();super.onActivityResult(requestCode,resultCode,data);return;}
+			if(requestCode==H2X_PICK_REPLACE_IMAGE_REQUEST&&mSelectedEditImage!=null&&mSelectedEditImagePage>=0){if(core.h2xReplaceImageBlock(mSelectedEditImagePage,mSelectedEditImage,bytes)){mDocView.h2xRefreshPreserveViewport();Toast.makeText(this,"Đã thay ảnh",Toast.LENGTH_SHORT).show();}else Toast.makeText(this,"Không thể thay ảnh này",Toast.LENGTH_LONG).show();}
+			else{Toast.makeText(this,"Thêm ảnh mới nằm ngoài Chỉnh sửa đối tượng PDF.",Toast.LENGTH_SHORT).show();}
+			super.onActivityResult(requestCode,resultCode,data);return;
+		}
+		if(requestCode==H2X_SIGNATURE_IMAGE_REQUEST){
+			if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){byte[] bytes=h2xReadUriBytes(data.getData());int pg=h2xCurrentPage();PointF sz=core.getPageSize(pg);if(bytes!=null&&core.h2xAddImageStamp(pg,new PointF(Math.max(20,sz.x*.35f),Math.max(20,sz.y*.72f)),bytes)){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã thêm chữ ký");}else h2xShortWarning("Không thể thêm ảnh chữ ký");}
+			super.onActivityResult(requestCode,resultCode,data);return;
+		}
+		if(requestCode==H2X_MERGE_PDF_REQUEST){
+			if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null){byte[] bytes=h2xReadUriBytes(data.getData());if(bytes!=null&&core.h2xMergePdfBytes(bytes)){h2xReloadAfterPageTreeChange(Math.max(0,core.countPages()-1));h2xShortWarning("Đã gộp PDF");}else h2xShortWarning("Không thể gộp PDF này");}
+			super.onActivityResult(requestCode,resultCode,data);return;
+		}
+		if(requestCode==H2X_EXPORT_PAGES_REQUEST){
+			if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null&&mPendingExportFrom>=0){h2xExportPendingPages(data.getData());}
+			mPendingExportFrom=mPendingExportTo=-1;super.onActivityResult(requestCode,resultCode,data);return;
+		}
 		if(requestCode==H2X_SAVE_AS_REQUEST){if(resultCode==RESULT_OK&&data!=null&&data.getData()!=null)saveAnnotatedCopy(data.getData());super.onActivityResult(requestCode,resultCode,data);return;}
 		switch (requestCode) {
 		case OUTLINE_REQUEST:
@@ -743,6 +800,8 @@ public class DocumentActivity extends Activity
 
 	public void onDestroy()
 	{
+		if(mH2XToolHintPopup!=null){try{mH2XToolHintPopup.dismiss();}catch(Exception ignored){}mH2XToolHintPopup=null;}
+		if(mH2XTransientToast!=null){mH2XTransientToast.cancel();mH2XTransientToast=null;}
 		if (mDocView != null) {
 			mDocView.applyToChildren(new ReaderView.ViewMapper() {
 				@Override
@@ -759,13 +818,15 @@ public class DocumentActivity extends Activity
 
 	private void setButtonEnabled(ImageButton button, boolean enabled) {
 		button.setEnabled(enabled);
-		button.setColorFilter(enabled ? Color.argb(255, 255, 255, 255) : Color.argb(255, 128, 128, 128));
+		button.clearColorFilter();
+		button.setAlpha(enabled ? 1f : 0.45f);
 	}
 
 	private void setLinkHighlight(boolean highlight) {
 		mLinkHighlight = highlight;
 		// LINK_COLOR tint
-		mLinkButton.setColorFilter(highlight ? Color.argb(0xFF, 0xFF, 0x6A, 0x00) : Color.argb(0xFF, 255, 255, 255));
+		mLinkButton.clearColorFilter();
+		mLinkButton.setAlpha(highlight ? 1f : 0.92f);
 		// Inform pages of the change.
 		mDocView.setLinksEnabled(highlight);
 	}
@@ -773,7 +834,8 @@ public class DocumentActivity extends Activity
 	private void updateBookmarkTint(int page) {
 		if (mBookmarkButton == null || mDocKey == null) return;
 		boolean saved = getPreferences(Context.MODE_PRIVATE).getBoolean("bookmark:" + mDocKey + ":" + page, false);
-		mBookmarkButton.setColorFilter(saved ? Color.rgb(255, 106, 0) : Color.WHITE);
+		mBookmarkButton.clearColorFilter();
+		mBookmarkButton.setAlpha(saved ? 1f : 0.78f);
 	}
 
 	private void toggleBookmark() {
@@ -789,63 +851,123 @@ public class DocumentActivity extends Activity
 
 
 	private void h2xAfterAnnotation(boolean ok){
-		if(!ok){ Log.w(APP,"Annotation was not committed"); mDocView.refresh(); return; }
+		if(!ok){ Log.w(APP,"Annotation was not committed"); return; }
 		mAnnotationSessionEdits++;
-		mDocView.refresh();
+		if(mDocView!=null)mDocView.h2xRefreshCurrentPageInPlace();
 	}
+	private void h2xRestoreDocumentTitle(){
+		if(mDocNameView==null)return;
+		String title=core==null?null:core.getTitle();
+		if(title!=null&&!title.trim().isEmpty())mDocNameView.setText(title);
+		else if(mDocTitle!=null)mDocNameView.setText(mDocTitle);
+	}
+
+	private void h2xShowToolStatus(String status){
+		// v2.0.2: the top row is reserved for the document title. Tool names are
+		// shown as short-lived hints anchored to the tool icon instead.
+		h2xRestoreDocumentTitle();
+	}
+
+	private void h2xShortWarning(String message){
+		if(message==null||message.trim().isEmpty())return;
+		if(mH2XTransientToast!=null)mH2XTransientToast.cancel();
+		mH2XTransientToast=Toast.makeText(this,message,Toast.LENGTH_SHORT);
+		mH2XTransientToast.show();
+	}
+
+	private void h2xShowToolHint(View anchor,String label){
+		if(anchor==null||label==null||label.trim().isEmpty())return;
+		if(mH2XToolHintPopup!=null){try{mH2XToolHintPopup.dismiss();}catch(Exception ignored){}}
+		TextView hint=new TextView(this);
+		hint.setText(label);
+		hint.setTextColor(Color.WHITE);
+		hint.setTextSize(12f);
+		hint.setGravity(android.view.Gravity.CENTER);
+		hint.setPadding(dp(12),dp(6),dp(12),dp(6));
+		android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+		bg.setColor(Color.rgb(29,29,31));
+		bg.setCornerRadius(dp(8));
+		bg.setStroke(dp(1),Color.rgb(255,106,0));
+		hint.setBackground(bg);
+		PopupWindow popup=new PopupWindow(hint,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,android.view.ViewGroup.LayoutParams.WRAP_CONTENT,false);
+		popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+		popup.setOutsideTouchable(false);
+		popup.setClippingEnabled(true);
+		mH2XToolHintPopup=popup;
+		try{popup.showAsDropDown(anchor,0,dp(3));}catch(Exception ignored){return;}
+		anchor.postDelayed(()->{if(mH2XToolHintPopup==popup){try{popup.dismiss();}catch(Exception ignored){}mH2XToolHintPopup=null;}},1500);
+	}
+
+	private String h2xAnnotationStatus(ReaderView.H2XAnnotationMode mode){
+		if(mode==ReaderView.H2XAnnotationMode.INK)return "Bút chì";
+		if(mode==ReaderView.H2XAnnotationMode.HIGHLIGHT)return "Highlight";
+		if(mode==ReaderView.H2XAnnotationMode.UNDERLINE)return "Gạch chân";
+		if(mode==ReaderView.H2XAnnotationMode.STRIKEOUT)return "Gạch ngang";
+		if(mode==ReaderView.H2XAnnotationMode.NOTE)return "Text Note";
+		if(mode==ReaderView.H2XAnnotationMode.CALLOUT)return "Note mũi tên";
+		return null;
+	}
+
+	private String h2xEditStatus(ReaderView.H2XEditMode mode){
+		if(mode==ReaderView.H2XEditMode.TEXT)return "Chỉnh Text";
+		if(mode==ReaderView.H2XEditMode.IMAGE)return "Chỉnh Image";
+		return null;
+	}
+
 	private void setAnnotationMode(ReaderView.H2XAnnotationMode mode){
+		if(mode!=ReaderView.H2XAnnotationMode.NOTE)h2xClearNoteSelection();
 		mH2XAnnotationMode=mode;
-		if(mDocView!=null)mDocView.h2xSetAnnotationMode(mode);
-		if(mNoteFormatBar!=null)mNoteFormatBar.setVisibility(mode==ReaderView.H2XAnnotationMode.NOTE?View.VISIBLE:View.GONE);
+		if(mDocView!=null){
+			mDocView.h2xSetAnnotationMode(mode);
+			if(mode==ReaderView.H2XAnnotationMode.HIGHLIGHT)mDocView.h2xSetLiveMarkupStyle(colorInt(mHighlightColor),mHighlightOpacity);
+		}
+		h2xUpdateAnnotationToolSelection(mode);
+		showToolOptions(mode);
+		h2xRestoreDocumentTitle();
+	}
+
+	private void h2xUpdateAnnotationToolSelection(ReaderView.H2XAnnotationMode mode){
+		if(mButtonsView==null)return;
+		int[] ids={R.id.annotDraw,R.id.annotHighlight,R.id.annotUnderline,R.id.annotStrike,R.id.annotNote,R.id.annotCallout};
+		ReaderView.H2XAnnotationMode[] modes={ReaderView.H2XAnnotationMode.INK,ReaderView.H2XAnnotationMode.HIGHLIGHT,ReaderView.H2XAnnotationMode.UNDERLINE,ReaderView.H2XAnnotationMode.STRIKEOUT,ReaderView.H2XAnnotationMode.NOTE,ReaderView.H2XAnnotationMode.CALLOUT};
+		for(int i=0;i<ids.length;i++){
+			View tool=mButtonsView.findViewById(ids[i]);
+			if(tool!=null){
+				boolean active=mode==modes[i];
+				tool.setSelected(active);
+				tool.setAlpha(active?1f:0.86f);
+			}
+		}
 	}
 
 	private void bindAnnotationToolbar(){
-		View draw=mButtonsView.findViewById(R.id.annotDraw);
-		View highlight=mButtonsView.findViewById(R.id.annotHighlight);
-		View underline=mButtonsView.findViewById(R.id.annotUnderline);
-		View strike=mButtonsView.findViewById(R.id.annotStrike);
-		View note=mButtonsView.findViewById(R.id.annotNote);
-		View color=mButtonsView.findViewById(R.id.annotColor);
-		View undo=mButtonsView.findViewById(R.id.annotUndo);
-		View redo=mButtonsView.findViewById(R.id.annotRedo);
-		View exit=mButtonsView.findViewById(R.id.annotExit);
-
-		draw.setOnClickListener(v -> setAnnotationMode(ReaderView.H2XAnnotationMode.INK));
-		highlight.setOnClickListener(v -> setAnnotationMode(ReaderView.H2XAnnotationMode.HIGHLIGHT));
-		underline.setOnClickListener(v -> setAnnotationMode(ReaderView.H2XAnnotationMode.UNDERLINE));
-		strike.setOnClickListener(v -> setAnnotationMode(ReaderView.H2XAnnotationMode.STRIKEOUT));
-		note.setOnClickListener(v -> setAnnotationMode(ReaderView.H2XAnnotationMode.NOTE));
-		color.setOnClickListener(v -> showAnnotationColorDialog());
-		undo.setOnClickListener(v -> {
-			if(core.h2xUndo()){
-				if(mAnnotationSessionEdits>0)mAnnotationSessionEdits--;
-				mDocView.refresh();
-			}
-		});
-		redo.setOnClickListener(v -> {
-			if(core.h2xRedo()){
-				mAnnotationSessionEdits++;
-				mDocView.refresh();
-			}
-		});
-		exit.setOnClickListener(v -> confirmLeaveAnnotationMode());
+		mButtonsView.findViewById(R.id.annotDraw).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.INK);h2xShowToolHint(v,"Bút chì");});
+		mButtonsView.findViewById(R.id.annotHighlight).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.HIGHLIGHT);h2xShowToolHint(v,"Highlight");});
+		mButtonsView.findViewById(R.id.annotUnderline).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.UNDERLINE);h2xShowToolHint(v,"Gạch chân");});
+		mButtonsView.findViewById(R.id.annotStrike).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.STRIKEOUT);h2xShowToolHint(v,"Gạch ngang");});
+		mButtonsView.findViewById(R.id.annotNote).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.NOTE);h2xShowToolHint(v,"Text Note");});
+		mButtonsView.findViewById(R.id.annotCallout).setOnClickListener(v->{setAnnotationMode(ReaderView.H2XAnnotationMode.CALLOUT);h2xShowToolHint(v,"Note mũi tên");});
 	}
 
 	private void enterAnnotationToolbar(){
+		if(mH2XEditMode!=ReaderView.H2XEditMode.NONE){
+			h2xShortWarning("Thoát khỏi phần Chỉnh sửa để sang Chú thích.");
+			return;
+		}
 		if(core==null || !core.h2xCanAnnotate()){
 			Toast.makeText(this,"PDF này không cho phép chú thích",Toast.LENGTH_LONG).show();
 			return;
 		}
 		mAnnotationSessionEdits=0;
 		if(mAnnotationBar!=null)mAnnotationBar.setVisibility(View.VISIBLE);
-		if(mDocView!=null)mDocView.h2xSetLiveInkColor(Color.rgb(255,106,0));
+		if(mDocView!=null){mDocView.h2xSetLiveInkColor(colorInt(mPenColor));mDocView.h2xSetLiveInkWidth(mPenWidth*2f);}
 		setAnnotationMode(ReaderView.H2XAnnotationMode.INK);
 	}
 
 	private void closeAnnotationToolbar(){
 		setAnnotationMode(ReaderView.H2XAnnotationMode.NONE);
 		if(mAnnotationBar!=null)mAnnotationBar.setVisibility(View.GONE);
-		if(mNoteFormatBar!=null)mNoteFormatBar.setVisibility(View.GONE);
+		if(mToolOptionBar!=null)mToolOptionBar.setVisibility(View.GONE);
 	}
 
 	private void confirmLeaveAnnotationMode(){
@@ -865,7 +987,7 @@ public class DocumentActivity extends Activity
 					if(!core.h2xUndo())break;
 				}
 				mAnnotationSessionEdits=0;
-				mDocView.refresh();
+				mDocView.h2xRefreshPreserveViewport();
 				closeAnnotationToolbar();
 			})
 			.setNeutralButton("Hủy",null)
@@ -894,6 +1016,7 @@ public class DocumentActivity extends Activity
 
 	private void finishToLibrary(){
 		closeAnnotationToolbar();
+		closeEditToolbar();
 		super.onBackPressed();
 		if(mReturnToLibraryActivity){
 			Intent intent=getPackageManager().getLaunchIntentForPackage(getComponentName().getPackageName());
@@ -913,6 +1036,7 @@ public class DocumentActivity extends Activity
 	}
 
 	private void requestDocumentExit(){
+		if(mH2XEditMode!=ReaderView.H2XEditMode.NONE){closeEditToolbar();return;}
 		if(mPresentationMode){
 			exitPresentationMode();
 			showButtons();
@@ -920,6 +1044,7 @@ public class DocumentActivity extends Activity
 		}
 		if(mH2XAnnotationMode!=ReaderView.H2XAnnotationMode.NONE){
 			closeAnnotationToolbar();
+			return;
 		}
 		if(core!=null && core.h2xHasUnsavedChanges()){
 			new AlertDialog.Builder(this)
@@ -938,39 +1063,249 @@ public class DocumentActivity extends Activity
 	}
 
 
-	private String noteFontLabel(){
-		if("Times-Roman".equals(mNoteFontName))return "Serif";
-		if("Courier".equals(mNoteFontName))return "Mono";
-		return "Sans";
+	private String noteFontLabel(){if("Times-Roman".equals(mNoteFontName))return "Serif";if("Courier".equals(mNoteFontName))return "Mono";return "Sans";}
+	private int colorInt(float[] c){return Color.rgb((int)(c[0]*255f),(int)(c[1]*255f),(int)(c[2]*255f));}
+	private String colorName(float[] c){if(c[0]>.9f&&c[1]>.7f&&c[2]<.25f)return "Vàng";if(c[0]>.9f&&c[1]<.3f&&c[2]<.3f)return "Đỏ";if(c[0]>.9f&&c[1]>.3f&&c[1]<.6f&&c[2]<.2f)return "Cam H2X";if(c[2]>.8f&&c[0]<.4f)return "Xanh dương";if(c[1]>.6f&&c[0]<.4f)return "Xanh lá";if(c[0]>.5f&&c[2]>.5f)return "Tím";if(c[0]<.15f&&c[1]<.15f&&c[2]<.15f)return "Đen";if(c[0]>.9f&&c[1]>.9f&&c[2]>.9f)return "Trắng";return "Màu";}
+	private void showToolOptions(ReaderView.H2XAnnotationMode mode){if(mToolOptionBar==null)return;boolean a=mode!=ReaderView.H2XAnnotationMode.NONE;mToolOptionBar.setVisibility(a?View.VISIBLE:View.GONE);if(!a)return;mPenOptions.setVisibility(mode==ReaderView.H2XAnnotationMode.INK?View.VISIBLE:View.GONE);mHighlightOptions.setVisibility(mode==ReaderView.H2XAnnotationMode.HIGHLIGHT?View.VISIBLE:View.GONE);mUnderlineOptions.setVisibility(mode==ReaderView.H2XAnnotationMode.UNDERLINE?View.VISIBLE:View.GONE);mStrikeOptions.setVisibility(mode==ReaderView.H2XAnnotationMode.STRIKEOUT?View.VISIBLE:View.GONE);mTextOptions.setVisibility((mode==ReaderView.H2XAnnotationMode.NOTE||mode==ReaderView.H2XAnnotationMode.CALLOUT)?View.VISIBLE:View.GONE);}
+	private void refreshToolOptionLabels(){
+		setToolTint(R.id.penColor,colorInt(mPenColor));
+		setToolTint(R.id.highlightColor,colorInt(mHighlightColor));
+		setToolTint(R.id.underlineColor,colorInt(mUnderlineColor));
+		setToolTint(R.id.strikeColor,colorInt(mStrikeColor));
+		setToolTint(R.id.noteTextColor,colorInt(mNoteTextColor));
+		setToolTint(R.id.noteBackgroundColor,mNoteBackgroundColor==null?Color.WHITE:colorInt(mNoteBackgroundColor));
+		setToolTint(R.id.noteBold,mNoteBold?Color.rgb(255,106,0):Color.WHITE);
+		setToolTint(R.id.noteItalic,mNoteItalic?Color.rgb(255,106,0):Color.WHITE);
 	}
-	private void refreshNoteFormatBar(){
-		if(mButtonsView==null)return;
-		TextView f=(TextView)mButtonsView.findViewById(R.id.noteFont);
-		TextView s=(TextView)mButtonsView.findViewById(R.id.noteSize);
-		TextView b=(TextView)mButtonsView.findViewById(R.id.noteBold);
-		TextView i=(TextView)mButtonsView.findViewById(R.id.noteItalic);
-		if(f!=null)f.setText(noteFontLabel());
-		if(s!=null)s.setText(((int)mNoteFontSize)+" pt");
-		if(b!=null)b.setTextColor(mNoteBold?Color.rgb(255,106,0):Color.WHITE);
-		if(i!=null)i.setTextColor(mNoteItalic?Color.rgb(255,106,0):Color.WHITE);
+	private void setToolTint(int id,int color){View v=mButtonsView.findViewById(id);if(v instanceof ImageButton)((ImageButton)v).setColorFilter(color);else if(v instanceof android.widget.ImageView)((android.widget.ImageView)v).setColorFilter(color);}
+
+
+	private interface H2XColorConsumer{void accept(float[] c);}
+	private void showColorPalette(String title,H2XColorConsumer consumer){
+		final String[] names={"Cam H2X","Đỏ","Vàng","Xanh lá","Xanh dương","Tím","Đen","Trắng"};
+		final int[] sw={Color.rgb(255,106,0),Color.rgb(255,46,46),Color.rgb(255,209,31),Color.rgb(38,184,107),Color.rgb(46,122,255),Color.rgb(158,71,224),Color.rgb(20,20,20),Color.WHITE};
+		final float[][] cs={{1f,.42f,0f},{1f,.18f,.18f},{1f,.82f,.12f},{.15f,.72f,.42f},{.18f,.48f,1f},{.62f,.28f,.88f},{.05f,.05f,.05f},{1f,1f,1f}};
+		android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+		scroll.setFillViewport(true);
+		LinearLayout list=new LinearLayout(this);
+		list.setOrientation(LinearLayout.VERTICAL);
+		list.setPadding(dp(18),dp(8),dp(18),dp(8));
+		scroll.addView(list,new android.widget.ScrollView.LayoutParams(android.widget.ScrollView.LayoutParams.MATCH_PARENT,android.widget.ScrollView.LayoutParams.WRAP_CONTENT));
+		AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(scroll).setNegativeButton("Hủy",null).create();
+		for(int n=0;n<names.length;n++){
+			final int idx=n;
+			LinearLayout row=new LinearLayout(this);
+			row.setOrientation(LinearLayout.HORIZONTAL);
+			row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+			row.setPadding(dp(8),0,dp(8),0);
+			View chip=new View(this);
+			LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(24),dp(24));
+			cp.setMargins(0,0,dp(14),0);
+			chip.setLayoutParams(cp);
+			android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+			bg.setCornerRadius(dp(5)); bg.setColor(sw[n]); bg.setStroke(dp(1),Color.rgb(110,110,110)); chip.setBackground(bg);
+			TextView label=new TextView(this);
+			label.setText(names[n]); label.setTextSize(16); label.setTextColor(Color.WHITE);
+			label.setGravity(android.view.Gravity.CENTER_VERTICAL); label.setSingleLine(true);
+			row.addView(chip); row.addView(label,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.MATCH_PARENT,1f));
+			row.setOnClickListener(v->{consumer.accept(cs[idx]);refreshToolOptionLabels();dialog.dismiss();});
+			list.addView(row,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(52)));
+		}
+		dialog.setOnShowListener(x->{
+			android.view.Window w=dialog.getWindow();
+			if(w!=null){
+				int width=(int)(getResources().getDisplayMetrics().widthPixels*.86f);
+				int maxHeight=(int)(getResources().getDisplayMetrics().heightPixels*.72f);
+				w.setLayout(width,Math.min(dp(520),maxHeight));
+			}
+		});
+		dialog.show();
 	}
-	private void bindNoteFormatBar(){
-		if(mButtonsView==null)return;
-		View f=mButtonsView.findViewById(R.id.noteFont), s=mButtonsView.findViewById(R.id.noteSize),
-		     b=mButtonsView.findViewById(R.id.noteBold), i=mButtonsView.findViewById(R.id.noteItalic),
-		     c=mButtonsView.findViewById(R.id.noteTextColor);
-		if(f!=null)f.setOnClickListener(v->{if("Helvetica".equals(mNoteFontName))mNoteFontName="Times-Roman";else if("Times-Roman".equals(mNoteFontName))mNoteFontName="Courier";else mNoteFontName="Helvetica";refreshNoteFormatBar();});
-		if(s!=null)s.setOnClickListener(v->{if(mNoteFontSize<14)mNoteFontSize=14;else if(mNoteFontSize<18)mNoteFontSize=18;else if(mNoteFontSize<24)mNoteFontSize=24;else mNoteFontSize=12;refreshNoteFormatBar();});
-		if(b!=null)b.setOnClickListener(v->{mNoteBold=!mNoteBold;refreshNoteFormatBar();});
-		if(i!=null)i.setOnClickListener(v->{mNoteItalic=!mNoteItalic;refreshNoteFormatBar();});
-		if(c!=null)c.setOnClickListener(v->showAnnotationColorDialog());
-		refreshNoteFormatBar();
+
+	private void showBackgroundPalette(String title,H2XColorConsumer consumer){
+		final String[] names={"Trong suốt","Cam H2X","Đỏ","Vàng","Xanh lá","Xanh dương","Tím","Đen","Trắng"};
+		final int[] sw={Color.TRANSPARENT,Color.rgb(255,106,0),Color.rgb(255,46,46),Color.rgb(255,209,31),Color.rgb(38,184,107),Color.rgb(46,122,255),Color.rgb(158,71,224),Color.rgb(20,20,20),Color.WHITE};
+		final float[][] cs={null,{1f,.42f,0f},{1f,.18f,.18f},{1f,.82f,.12f},{.15f,.72f,.42f},{.18f,.48f,1f},{.62f,.28f,.88f},{.05f,.05f,.05f},{1f,1f,1f}};
+		LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(18),dp(8),dp(18),dp(8));
+		AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(list).setNegativeButton("Hủy",null).create();
+		for(int n=0;n<names.length;n++){final int idx=n;LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(dp(8),0,dp(8),0);
+			TextView chip=new TextView(this);chip.setText(idx==0?"▧":"");chip.setTextColor(Color.WHITE);chip.setGravity(android.view.Gravity.CENTER);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(dp(26),dp(26));cp.setMargins(0,0,dp(14),0);chip.setLayoutParams(cp);
+			android.graphics.drawable.GradientDrawable cBg=new android.graphics.drawable.GradientDrawable();cBg.setCornerRadius(dp(5));cBg.setColor(idx==0?Color.rgb(70,70,70):sw[n]);cBg.setStroke(dp(1),Color.rgb(130,130,130));chip.setBackground(cBg);
+			TextView label=new TextView(this);label.setText(names[n]);label.setTextSize(16);label.setTextColor(Color.WHITE);row.addView(chip);row.addView(label,new LinearLayout.LayoutParams(0,dp(52),1f));
+			row.setOnClickListener(v->{consumer.accept(cs[idx]);refreshToolOptionLabels();dialog.dismiss();});list.addView(row,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(52)));}
+		dialog.show();
 	}
+	private void showAlignmentPicker(boolean applyToSelected){
+		String[] labels={"Dóng trái","Dóng giữa","Dóng phải"};
+		final AlertDialog[] h=new AlertDialog[1];h[0]=new AlertDialog.Builder(this).setTitle("Dóng hàng").setSingleChoiceItems(labels,mNoteAlignment,(d,k)->{mNoteAlignment=k;refreshToolOptionLabels();h[0].dismiss();if(applyToSelected){applySelectedNoteStyle(null);showNotePropertyPopup();}}).setNegativeButton("Hủy",null).create();h[0].show();
+	}
+
+	private void selectTextColor(int selected,int... ids){for(int id:ids){TextView t=(TextView)mButtonsView.findViewById(id);if(t!=null)t.setTextColor(id==selected?Color.rgb(255,106,0):Color.WHITE);}}
+	private void showChoiceDialog(String title, String[] labels, int selected, android.content.DialogInterface.OnClickListener listener){
+		new AlertDialog.Builder(this).setTitle(title).setSingleChoiceItems(labels, selected, listener).setNegativeButton("Hủy",null).show();
+	}
+	private void bindToolOptions(){
+		mButtonsView.findViewById(R.id.penColor).setOnClickListener(v->showColorPalette("Màu bút",c->{mPenColor=c;mH2XAnnotationColor=c;if(mDocView!=null)mDocView.h2xSetLiveInkColor(colorInt(c));refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.penWidth).setOnClickListener(v->{
+			String[] a={"1 - Mảnh","2 - Vừa","4 - Đậm","6 - Rất đậm"}; float[] w={1f,2f,4f,6f};
+			int sel=mPenWidth<=1?0:mPenWidth<=2?1:mPenWidth<=4?2:3;
+			final AlertDialog[] holder=new AlertDialog[1];
+			holder[0]=new AlertDialog.Builder(this).setTitle("Độ dày bút").setSingleChoiceItems(a,sel,(d,k)->{mPenWidth=w[k];if(mDocView!=null)mDocView.h2xSetLiveInkWidth(mPenWidth*2f);holder[0].dismiss();}).setNegativeButton("Hủy",null).create(); holder[0].show();
+		});
+		mButtonsView.findViewById(R.id.highlightColor).setOnClickListener(v->showColorPalette("Màu tô sáng",c->{mHighlightColor=c;if(mDocView!=null)mDocView.h2xSetLiveMarkupStyle(colorInt(c),mHighlightOpacity);refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.highlightOpacity).setOnClickListener(v->{
+			String[] a={"25% - Nhẹ","45% - Vừa","65% - Đậm"}; float[] vals={.25f,.45f,.65f}; int sel=mHighlightOpacity<.35f?0:mHighlightOpacity<.55f?1:2;
+			final AlertDialog[] h=new AlertDialog[1]; h[0]=new AlertDialog.Builder(this).setTitle("Độ đậm highlight").setSingleChoiceItems(a,sel,(d,k)->{mHighlightOpacity=vals[k];if(mDocView!=null)mDocView.h2xSetLiveMarkupStyle(colorInt(mHighlightColor),mHighlightOpacity);h[0].dismiss();}).setNegativeButton("Hủy",null).create(); h[0].show();
+		});
+		mButtonsView.findViewById(R.id.underlineColor).setOnClickListener(v->showColorPalette("Màu gạch dưới",c->{mUnderlineColor=c;refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.underlineWidth).setOnClickListener(v->{
+			String[] a={"Mảnh","Vừa","Đậm"}; float[] vals={.8f,1.5f,2.5f}; int sel=mUnderlineWidth<1?0:mUnderlineWidth<2?1:2;
+			final AlertDialog[] h=new AlertDialog[1]; h[0]=new AlertDialog.Builder(this).setTitle("Độ dày gạch dưới").setSingleChoiceItems(a,sel,(d,k)->{mUnderlineWidth=vals[k];h[0].dismiss();}).setNegativeButton("Hủy",null).create(); h[0].show();
+		});
+		mButtonsView.findViewById(R.id.strikeColor).setOnClickListener(v->showColorPalette("Màu gạch ngang",c->{mStrikeColor=c;refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.strikeWidth).setOnClickListener(v->{
+			String[] a={"Mảnh","Vừa","Đậm"}; float[] vals={.8f,1.5f,2.5f}; int sel=mStrikeWidth<1?0:mStrikeWidth<2?1:2;
+			final AlertDialog[] h=new AlertDialog[1]; h[0]=new AlertDialog.Builder(this).setTitle("Độ dày gạch ngang").setSingleChoiceItems(a,sel,(d,k)->{mStrikeWidth=vals[k];h[0].dismiss();}).setNegativeButton("Hủy",null).create(); h[0].show();
+		});
+		mButtonsView.findViewById(R.id.noteFont).setOnClickListener(v->{
+			String[] labels={"Sans","Serif","Mono"}; String[] fonts={"Helvetica","Times-Roman","Courier"}; int sel="Times-Roman".equals(mNoteFontName)?1:"Courier".equals(mNoteFontName)?2:0;
+			final AlertDialog[] h=new AlertDialog[1]; h[0]=new AlertDialog.Builder(this).setTitle("Chọn font").setSingleChoiceItems(labels,sel,(d,k)->{mNoteFontName=fonts[k];refreshToolOptionLabels();h[0].dismiss();}).setNegativeButton("Hủy",null).create(); h[0].show();
+		});
+		mButtonsView.findViewById(R.id.noteSize).setOnClickListener(v->{
+			String[] labels={"8 pt","10 pt","12 pt","14 pt","16 pt","18 pt","20 pt","24 pt","28 pt","32 pt"}; float[] sizes={8,10,12,14,16,18,20,24,28,32};
+			int sel=3; for(int k=0;k<sizes.length;k++)if(Math.abs(mNoteFontSize-sizes[k])<.1f)sel=k;
+			final AlertDialog[] h=new AlertDialog[1]; h[0]=new AlertDialog.Builder(this).setTitle("Cỡ chữ").setSingleChoiceItems(labels,sel,(d,k)->{mNoteFontSize=sizes[k];refreshToolOptionLabels();h[0].dismiss();}).setNegativeButton("Hủy",null).create(); h[0].show();
+		});
+		mButtonsView.findViewById(R.id.noteBold).setOnClickListener(v->{mNoteBold=!mNoteBold;refreshToolOptionLabels();});
+		mButtonsView.findViewById(R.id.noteItalic).setOnClickListener(v->{mNoteItalic=!mNoteItalic;refreshToolOptionLabels();});
+		mButtonsView.findViewById(R.id.noteTextColor).setOnClickListener(v->showColorPalette("Màu chữ",c->{mNoteTextColor=c;refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.noteBackgroundColor).setOnClickListener(v->showBackgroundPalette("Màu nền",c->{mNoteBackgroundColor=c;refreshToolOptionLabels();}));
+		mButtonsView.findViewById(R.id.noteAlign).setOnClickListener(v->showAlignmentPicker(false));
+		refreshToolOptionLabels();
+	}
+	private void setEditMode(ReaderView.H2XEditMode mode){
+		mH2XEditMode=mode==null?ReaderView.H2XEditMode.NONE:mode;
+		if(mDocView!=null)mDocView.h2xSetEditMode(mH2XEditMode);
+		h2xUpdateEditToolSelection();h2xRestoreDocumentTitle();
+	}
+	private void h2xUpdateEditToolSelection(){
+		if(mButtonsView==null)return;int[] ids={R.id.editTextTool,R.id.editImageTool,R.id.editLinkTool};
+		ReaderView.H2XEditMode[] modes={ReaderView.H2XEditMode.TEXT,ReaderView.H2XEditMode.IMAGE,ReaderView.H2XEditMode.LINK};
+		for(int i=0;i<ids.length;i++){View v=mButtonsView.findViewById(ids[i]);if(v!=null){boolean a=mH2XEditMode==modes[i];v.setSelected(a);v.setAlpha(a?1f:.78f);}}
+	}
+	private int h2xCurrentPage(){return mDocView==null?0:Math.max(0,Math.min(core.countPages()-1,mDocView.getDisplayedViewIndex()));}
+	private void bindEditToolbar(){
+		View v;
+		v=mButtonsView.findViewById(R.id.editTextTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.TEXT);h2xShowToolHint(x,"Chỉnh Text");});
+		v=mButtonsView.findViewById(R.id.editImageTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.IMAGE);h2xShowToolHint(x,"Chỉnh Image");});
+		v=mButtonsView.findViewById(R.id.editLinkTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.LINK);h2xShowToolHint(x,"Link");});
+		v=mButtonsView.findViewById(R.id.editCropTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Crop trang");showCropDialog(h2xCurrentPage());});
+		v=mButtonsView.findViewById(R.id.editRotateTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Xoay trang");int p=h2xCurrentPage();if(core.h2xRotatePage(p,90)){mDocView.h2xRefreshPreserveViewport();}});
+		v=mButtonsView.findViewById(R.id.editAdvancedTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Công cụ Edit");showAdvancedEditMenu(x);});
+	}
+	private void enterEditToolbar(){
+		if(mH2XAnnotationMode!=ReaderView.H2XAnnotationMode.NONE){h2xShortWarning("Thoát khỏi phần Chú thích để sang Chỉnh sửa.");return;}
+		if(core==null||!core.h2xCanAnnotate()){h2xShortWarning("PDF này không cho phép chỉnh sửa");return;}
+		if(mEditBar!=null)mEditBar.setVisibility(View.VISIBLE);setEditMode(ReaderView.H2XEditMode.TEXT);
+	}
+	private void closeEditToolbar(){
+		mH2XEditMode=ReaderView.H2XEditMode.NONE;if(mDocView!=null)mDocView.h2xSetEditMode(ReaderView.H2XEditMode.NONE);if(mEditBar!=null)mEditBar.setVisibility(View.GONE);mPendingEditImageBytes=null;mSelectedEditImage=null;mSelectedEditImagePage=-1;if(mDocView!=null)mDocView.h2xClearSelectedEditObject();h2xUpdateEditToolSelection();h2xRestoreDocumentTitle();
+	}
+	private void h2xPickImage(boolean replace){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*");startActivityForResult(i,replace?H2X_PICK_REPLACE_IMAGE_REQUEST:H2X_PICK_ADD_IMAGE_REQUEST);}
+	private byte[] h2xReadUriBytes(Uri uri){try{InputStream in=getContentResolver().openInputStream(uri);if(in==null)return null;ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[65536];int n;while((n=in.read(b))>0){out.write(b,0,n);if(out.size()>64*1024*1024)break;}in.close();return out.toByteArray();}catch(Exception e){Log.e(APP,"Read URI failed",e);return null;}}
+	private void h2xHandleEditTap(int page,ReaderView.H2XEditMode mode,PointF point){
+		if(core==null||point==null)return;
+		if(mode==ReaderView.H2XEditMode.TEXT){MuPDFCore.H2XTextBlockInfo hit=core.h2xFindTextBlockAt(page,point);if(hit==null){h2xShortWarning("Không tìm thấy Text tại vị trí này");return;}showCoreTextObjectMenu(page,point,hit);return;}
+		if(mode==ReaderView.H2XEditMode.IMAGE){MuPDFCore.H2XImageStampInfo stamp=core.h2xFindImageStampAt(page,point);if(stamp!=null){mDocView.h2xSetSelectedEditObject(page,stamp.index,stamp.rect);showCoreStampMenu(page,stamp);return;}mDocView.h2xClearSelectedEditObject();MuPDFCore.H2XImageBlockInfo hit=core.h2xFindImageBlockAt(page,point);if(hit==null){h2xShortWarning("Không tìm thấy Image tại vị trí này");return;}mSelectedEditImage=hit;mSelectedEditImagePage=page;showCoreImageMenu();return;}
+		if(mode==ReaderView.H2XEditMode.LINK){showLinkAt(page,point);return;}
+	}
+	private void showCoreTextObjectMenu(final int page,final PointF point,final MuPDFCore.H2XTextBlockInfo hit){
+		String[] items={"Sửa nội dung","Xóa Text","Tạo Link cho Text"};new AlertDialog.Builder(this).setTitle("Text trong PDF").setItems(items,(d,w)->{if(w==0)showCoreEditTextDialog(page,point,hit);else if(w==1){if(core.h2xDeleteTextBlock(page,hit))mDocView.h2xRefreshPreserveViewport();}else showCreateLinkDialog(page,hit.rect);}).setNegativeButton("Đóng",null).show();
+	}
+	private void showLinkAt(final int page,final PointF point){
+		MuPDFCore.H2XLinkInfo existing=core.h2xFindLinkAt(page,point);if(existing!=null){String[] items={"Sửa Link","Xóa Link"};new AlertDialog.Builder(this).setTitle(existing.uri==null?"Link":"Link: "+existing.uri).setItems(items,(d,w)->{if(w==0)showEditExistingLinkDialog(page,existing);else if(core.h2xDeleteLink(page,existing.index))mDocView.h2xRefreshPreserveViewport();}).setNegativeButton("Đóng",null).show();return;}
+		MuPDFCore.H2XTextBlockInfo tb=core.h2xFindTextBlockAt(page,point);if(tb!=null){showCreateLinkDialog(page,tb.rect);return;}MuPDFCore.H2XImageBlockInfo ib=core.h2xFindImageBlockAt(page,point);if(ib!=null){showCreateLinkDialog(page,ib.rect);return;}h2xShortWarning("Chạm vào Text hoặc Image để tạo Link");
+	}
+	private void showCoreEditTextDialog(final int page,final PointF point,final MuPDFCore.H2XTextBlockInfo existing){
+		final LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(10),dp(18),0);box.setBackgroundColor(Color.rgb(40,40,42));
+		final EditText input=new EditText(this);input.setText(existing==null?"":existing.text);input.setTextColor(Color.WHITE);input.setHintTextColor(Color.GRAY);input.setHint(existing==null?"Nhập text mới":"Chỉnh nội dung text");input.setTextSize(existing==null?14f:Math.max(8f,existing.fontSize));input.setMinLines(3);box.addView(input,new LinearLayout.LayoutParams(-1,dp(130)));
+		final LinearLayout fmt=new LinearLayout(this);fmt.setGravity(android.view.Gravity.CENTER);final ImageButton bold=notePopupIcon(R.drawable.ic_bold_h2x,Color.WHITE),italic=notePopupIcon(R.drawable.ic_italic_h2x,Color.WHITE);fmt.addView(bold,new LinearLayout.LayoutParams(dp(50),dp(46)));fmt.addView(italic,new LinearLayout.LayoutParams(dp(50),dp(46)));box.addView(fmt);
+		final boolean[] bi={false,false};View.OnClickListener apply=v->{if(v==bold)bi[0]=!bi[0];else bi[1]=!bi[1];input.setTypeface(android.graphics.Typeface.create(android.graphics.Typeface.SANS_SERIF,(bi[0]?android.graphics.Typeface.BOLD:0)|(bi[1]?android.graphics.Typeface.ITALIC:0)));bold.setColorFilter(bi[0]?Color.rgb(255,106,0):Color.WHITE);italic.setColorFilter(bi[1]?Color.rgb(255,106,0):Color.WHITE);};bold.setOnClickListener(apply);italic.setOnClickListener(apply);
+		new AlertDialog.Builder(this).setTitle(existing==null?"Thêm Text":"Chỉnh sửa Text").setView(box).setNegativeButton("Hủy",null).setPositiveButton("Lưu",(d,w)->{String t=input.getText().toString();if(t.trim().isEmpty())return;String font=bi[0]?(bi[1]?"Helvetica-BoldOblique":"Helvetica-Bold"):(bi[1]?"Helvetica-Oblique":"Helvetica");boolean ok=existing==null?core.h2xAddEditText(page,point,t,font,input.getTextSize()/getResources().getDisplayMetrics().scaledDensity,new float[]{.07f,.07f,.07f}):core.h2xReplaceTextBlock(page,existing,t,font,input.getTextSize()/getResources().getDisplayMetrics().scaledDensity,new float[]{.07f,.07f,.07f});if(ok)mDocView.h2xRefreshPreserveViewport();else Toast.makeText(this,"Không thể chỉnh text này",Toast.LENGTH_LONG).show();}).show();
+	}
+	private void showCoreStampMenu(final int page,final MuPDFCore.H2XImageStampInfo stamp){final String[] items={"Di chuyển / Resize","Xóa ảnh"};new AlertDialog.Builder(this).setTitle("Ảnh H2X").setItems(items,(d,which)->{if(which==0){mDocView.h2xSetSelectedEditObject(page,stamp.index,stamp.rect);Toast.makeText(this,"Giữ và kéo để di chuyển; kéo handle góc để resize",Toast.LENGTH_LONG).show();}else if(core.h2xDeleteImageStamp(page,stamp.index)){mDocView.h2xClearSelectedEditObject();mDocView.h2xRefreshPreserveViewport();}}).setNegativeButton("Đóng",null).show();}
+	private void showCoreImageMenu(){
+		if(mSelectedEditImage==null)return;final String[] items={"Thay ảnh","Xóa ảnh"};new AlertDialog.Builder(this).setTitle("Chỉnh sửa ảnh").setItems(items,(d,which)->{if(which==0)h2xPickImage(true);else if(core.h2xDeleteImageBlock(mSelectedEditImagePage,mSelectedEditImage)){mSelectedEditImage=null;mSelectedEditImagePage=-1;mDocView.h2xRefreshPreserveViewport();}}).setNegativeButton("Đóng",null).show();
+	}
+
+
+	private EditText h2xField(String hint,String value,boolean numeric){EditText e=new EditText(this);e.setHint(hint);e.setHintTextColor(Color.GRAY);e.setTextColor(Color.WHITE);e.setSingleLine(true);if(value!=null)e.setText(value);if(numeric)e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);return e;}
+	private int h2xInt(EditText e,int def){try{return Integer.parseInt(e.getText().toString().trim());}catch(Exception ex){return def;}}
+	private float h2xFloat(EditText e,float def){try{return Float.parseFloat(e.getText().toString().trim());}catch(Exception ex){return def;}}
+	private LinearLayout h2xDialogColumn(){LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);b.setPadding(dp(18),dp(8),dp(18),dp(4));b.setBackgroundColor(Color.rgb(35,35,37));return b;}
+
+	private void showCreateLinkDialog(final int page,final com.artifex.mupdf.fitz.Rect rect){
+		String[] types={"Website / URL","Trang trong PDF"};new AlertDialog.Builder(this).setTitle("Tạo Link").setItems(types,(d,w)->{if(w==0){final EditText in=h2xField("https://...","https://",false);new AlertDialog.Builder(this).setTitle("Link website").setView(in).setNegativeButton("Hủy",null).setPositiveButton("Tạo",(dd,ww)->{String u=in.getText().toString().trim();if(core.h2xAddUriLink(page,rect,u)){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã tạo Link");}else h2xShortWarning("Không thể tạo Link");}).show();}else{final EditText in=h2xField("Số trang","1",true);new AlertDialog.Builder(this).setTitle("Link tới trang").setView(in).setNegativeButton("Hủy",null).setPositiveButton("Tạo",(dd,ww)->{int target=h2xInt(in,1)-1;if(core.h2xAddPageLink(page,rect,target)){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã tạo Link tới trang "+(target+1));}else h2xShortWarning("Số trang không hợp lệ");}).show();}}).setNegativeButton("Hủy",null).show();
+	}
+	private void showEditExistingLinkDialog(final int page,final MuPDFCore.H2XLinkInfo info){final EditText in=h2xField("URI",info.uri,false);new AlertDialog.Builder(this).setTitle("Sửa Link").setView(in).setNegativeButton("Hủy",null).setPositiveButton("Lưu",(d,w)->{if(core.h2xUpdateLink(page,info.index,in.getText().toString())){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã sửa Link");}else h2xShortWarning("Không thể sửa Link");}).show();}
+
+	private void showCropDialog(final int page){
+		LinearLayout box=h2xDialogColumn();TextView tip=new TextView(this);tip.setText("Nhập phần trăm cắt từ mỗi cạnh (0–45%).");tip.setTextColor(Color.LTGRAY);box.addView(tip);final EditText l=h2xField("Trái %","5",true),top=h2xField("Trên %","5",true),r=h2xField("Phải %","5",true),bot=h2xField("Dưới %","5",true);box.addView(l);box.addView(top);box.addView(r);box.addView(bot);
+		new AlertDialog.Builder(this).setTitle("Crop trang "+(page+1)).setView(box).setNeutralButton("Reset",(d,w)->{if(core.h2xResetCropPage(page))mDocView.h2xRefreshPreserveViewport();}).setNegativeButton("Hủy",null).setPositiveButton("Crop",(d,w)->{float a=h2xFloat(l,0)/100f,b=h2xFloat(top,0)/100f,c=h2xFloat(r,0)/100f,e=h2xFloat(bot,0)/100f;if(core.h2xCropPage(page,a,b,c,e))mDocView.h2xRefreshPreserveViewport();else h2xShortWarning("Không thể Crop với kích thước này");}).show();
+	}
+
+	private void showAdvancedEditMenu(View anchor){
+		PopupMenu menu=new PopupMenu(this,anchor);String[] items={"Watermark","Header","Footer","Page Number","Signature","Xóa Watermark/Header/Footer/Page Number","Quản lý trang"};for(String s:items)menu.getMenu().add(s);menu.setOnMenuItemClickListener(item->{String s=item.getTitle().toString();if("Watermark".equals(s))showWatermarkDialog();else if("Header".equals(s))showOverlayDialog("HEADER",0);else if("Footer".equals(s))showOverlayDialog("FOOTER",4);else if("Page Number".equals(s))showPageNumberDialog();else if("Signature".equals(s))showSignatureChoice();else if(s.startsWith("Xóa Watermark")){int n=core.h2xDeleteOverlays(null);mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã xóa "+n+" đối tượng");}else showPageManager();return true;});menu.show();
+	}
+	private void showWatermarkDialog(){
+		LinearLayout b=h2xDialogColumn();final EditText text=h2xField("Nội dung watermark","H2X",false),size=h2xField("Cỡ chữ","36",true),opacity=h2xField("Opacity %","18",true),from=h2xField("Từ trang","1",true),to=h2xField("Đến trang",String.valueOf(core.countPages()),true);b.addView(text);b.addView(size);b.addView(opacity);b.addView(from);b.addView(to);
+		new AlertDialog.Builder(this).setTitle("Watermark").setView(b).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{int f=h2xInt(from,1)-1,e=h2xInt(to,core.countPages())-1;float fs=h2xFloat(size,36),op=h2xFloat(opacity,18)/100f;if(core.h2xAddOverlayRange("WATERMARK",text.getText().toString(),f,e,6,fs,op,new float[]{.45f,.45f,.45f}))mDocView.h2xRefreshPreserveViewport();}).show();
+	}
+	private void showOverlayDialog(final String kind,final int defaultPos){
+		LinearLayout b=h2xDialogColumn();final EditText text=h2xField("Nội dung",kind.equals("HEADER")?"H2X Reader":"",false),from=h2xField("Từ trang","1",true),to=h2xField("Đến trang",String.valueOf(core.countPages()),true);b.addView(text);b.addView(from);b.addView(to);final String[] positions=kind.equals("HEADER")?new String[]{"Trên trái","Trên giữa","Trên phải"}:new String[]{"Dưới trái","Dưới giữa","Dưới phải"};final int[] pos={defaultPos};
+		new AlertDialog.Builder(this).setTitle(kind.equals("HEADER")?"Header":"Footer").setView(b).setSingleChoiceItems(positions,kind.equals("HEADER")?0:1,(d,w)->pos[0]=kind.equals("HEADER")?w:w+3).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{if(core.h2xAddOverlayRange(kind,text.getText().toString(),h2xInt(from,1)-1,h2xInt(to,core.countPages())-1,pos[0],10f,.9f,new float[]{.25f,.25f,.25f}))mDocView.h2xRefreshPreserveViewport();}).show();
+	}
+	private void showPageNumberDialog(){
+		LinearLayout b=h2xDialogColumn();final EditText prefix=h2xField("Prefix","",false),suffix=h2xField("Suffix","",false),from=h2xField("Từ trang","1",true),to=h2xField("Đến trang",String.valueOf(core.countPages()),true);b.addView(prefix);b.addView(suffix);b.addView(from);b.addView(to);final String[] posLabels={"Dưới trái","Dưới giữa","Dưới phải","Trên trái","Trên giữa","Trên phải"};final int[] pos={4};
+		new AlertDialog.Builder(this).setTitle("Page Number").setView(b).setSingleChoiceItems(posLabels,1,(d,w)->pos[0]=w<3?w+3:w-3).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{String tpl=prefix.getText().toString()+"{n}"+suffix.getText().toString();if(core.h2xAddOverlayRange("PAGE_NO",tpl,h2xInt(from,1)-1,h2xInt(to,core.countPages())-1,pos[0],10f,.95f,new float[]{.2f,.2f,.2f}))mDocView.h2xRefreshPreserveViewport();}).show();
+	}
+
+	private static class H2XSignaturePad extends View{
+		private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private final Path path=new Path();private boolean empty=true;
+		H2XSignaturePad(Context c){super(c);paint.setColor(Color.BLACK);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(5f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);setBackgroundColor(Color.WHITE);}
+		@Override protected void onDraw(Canvas c){super.onDraw(c);c.drawPath(path,paint);}
+		@Override public boolean onTouchEvent(android.view.MotionEvent e){float x=e.getX(),y=e.getY();if(e.getAction()==android.view.MotionEvent.ACTION_DOWN){path.moveTo(x,y);empty=false;invalidate();return true;}if(e.getAction()==android.view.MotionEvent.ACTION_MOVE||e.getAction()==android.view.MotionEvent.ACTION_UP){path.lineTo(x,y);invalidate();return true;}return true;}
+		void clear(){path.reset();empty=true;invalidate();}boolean isEmpty(){return empty;}
+		byte[] png(){Bitmap bm=Bitmap.createBitmap(Math.max(1,getWidth()),Math.max(1,getHeight()),Bitmap.Config.ARGB_8888);Canvas c=new Canvas(bm);c.drawColor(Color.TRANSPARENT);c.drawPath(path,paint);ByteArrayOutputStream out=new ByteArrayOutputStream();bm.compress(Bitmap.CompressFormat.PNG,100,out);bm.recycle();return out.toByteArray();}
+	}
+	private void showSignatureChoice(){String[] a={"Vẽ chữ ký","Import ảnh chữ ký"};new AlertDialog.Builder(this).setTitle("Signature").setItems(a,(d,w)->{if(w==0)showSignatureDialog();else{Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("image/*");startActivityForResult(i,H2X_SIGNATURE_IMAGE_REQUEST);}}).setNegativeButton("Hủy",null).show();}
+	private void showSignatureDialog(){
+		LinearLayout box=h2xDialogColumn();final H2XSignaturePad pad=new H2XSignaturePad(this);box.addView(pad,new LinearLayout.LayoutParams(-1,dp(180)));TextView hint=new TextView(this);hint.setText("Ký bằng tay. Sau khi thêm, chọn Chỉnh Image để di chuyển/resize.");hint.setTextColor(Color.LTGRAY);hint.setPadding(0,dp(6),0,0);box.addView(hint);
+		final AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Signature").setView(box).setNeutralButton("Xóa nét",null).setNegativeButton("Hủy",null).setPositiveButton("Thêm vào trang",null).create();dlg.setOnShowListener(x->{dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->pad.clear());dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{if(pad.isEmpty()){h2xShortWarning("Hãy ký trước");return;}int pg=h2xCurrentPage();PointF sz=core.getPageSize(pg);PointF at=new PointF(Math.max(20,sz.x*.35f),Math.max(20,sz.y*.72f));if(core.h2xAddImageStamp(pg,at,pad.png())){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã thêm chữ ký");dlg.dismiss();}else h2xShortWarning("Không thể thêm chữ ký");});});dlg.show();
+	}
+
+	private void showPageManager(){
+		int p=h2xCurrentPage();String[] items={"Thumbnails","Xoay 90°","Crop trang","Nhân bản trang","Di chuyển trang...","Chèn trang trắng sau trang này","Xóa trang","Trích xuất / Chia tách...","Gộp PDF vào cuối"};
+		new AlertDialog.Builder(this).setTitle("Trang "+(p+1)+" / "+core.countPages()).setItems(items,(d,w)->{if(w==0)showThumbnailNavigator();else if(w==1){if(core.h2xRotatePage(p,90))mDocView.h2xRefreshPreserveViewport();}else if(w==2)showCropDialog(p);else if(w==3){if(core.h2xDuplicatePage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==4)showMovePageDialog(p);else if(w==5){if(core.h2xInsertBlankPage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==6)confirmDeletePage(p);else if(w==7)showExportRangeDialog();else startMergePdfPicker();}).setNegativeButton("Đóng",null).show();
+	}
+	private void showMovePageDialog(final int page){final EditText e=h2xField("Chuyển tới vị trí trang",String.valueOf(page+1),true);new AlertDialog.Builder(this).setTitle("Di chuyển trang "+(page+1)).setView(e).setNegativeButton("Hủy",null).setPositiveButton("Di chuyển",(d,w)->{int to=h2xInt(e,page+1)-1;if(to<0||to>=core.countPages()){h2xShortWarning("Vị trí trang không hợp lệ");return;}if(core.h2xMovePage(page,to))h2xReloadAfterPageTreeChange(to);}).show();}
+	private void confirmDeletePage(final int page){new AlertDialog.Builder(this).setTitle("Xóa trang "+(page+1)+"?").setMessage("Thao tác có thể Undo trước khi lưu.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(d,w)->{if(core.h2xDeletePage(page))h2xReloadAfterPageTreeChange(Math.min(page,core.countPages()-1));else h2xShortWarning("Không thể xóa trang cuối cùng");}).show();}
+	private void showExportRangeDialog(){LinearLayout b=h2xDialogColumn();final EditText from=h2xField("Từ trang",String.valueOf(h2xCurrentPage()+1),true),to=h2xField("Đến trang",String.valueOf(h2xCurrentPage()+1),true);b.addView(from);b.addView(to);new AlertDialog.Builder(this).setTitle("Trích xuất / Chia tách PDF").setView(b).setNegativeButton("Hủy",null).setPositiveButton("Xuất PDF",(d,w)->{int f=h2xInt(from,1)-1,e=h2xInt(to,1)-1;if(f<0||e<f||e>=core.countPages()){h2xShortWarning("Khoảng trang không hợp lệ");return;}mPendingExportFrom=f;mPendingExportTo=e;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/pdf");i.putExtra(Intent.EXTRA_TITLE,"H2X_pages_"+(f+1)+"-"+(e+1)+".pdf");startActivityForResult(i,H2X_EXPORT_PAGES_REQUEST);}).show();}
+	private void startMergePdfPicker(){Intent i=new Intent(Intent.ACTION_OPEN_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/pdf");startActivityForResult(i,H2X_MERGE_PDF_REQUEST);}
+	private void h2xExportPendingPages(Uri dest){File tmp=new File(getCacheDir(),"h2x_pages_"+System.currentTimeMillis()+".pdf");try{if(!core.h2xSavePageRangeToFile(tmp.getAbsolutePath(),mPendingExportFrom,mPendingExportTo))throw new IOException("Export failed");InputStream in=new FileInputStream(tmp);OutputStream out=getContentResolver().openOutputStream(dest,"w");if(out==null)throw new IOException("Cannot open output");byte[] buf=new byte[131072];int n;while((n=in.read(buf))>0)out.write(buf,0,n);out.flush();out.close();in.close();h2xShortWarning("Đã xuất PDF");}catch(Exception e){Log.e(APP,"Export pages",e);h2xShortWarning("Không thể xuất PDF");}finally{tmp.delete();}}
+	private void h2xReloadAfterPageTreeChange(int target){if(core==null||mDocView==null)return;int safe=Math.max(0,Math.min(core.countPages()-1,target));mDocView.setAdapter(new PageAdapter(this,core));if(mPageSlider!=null)mPageSlider.setMax(Math.max(0,(core.countPages()-1)*mPageSliderRes));mDocView.setDisplayedViewIndex(safe);mDocView.post(()->mDocView.h2xFitWidth());}
+
+	private void bindTopEditorActions(){
+		if(mTopUndo!=null)mTopUndo.setOnClickListener(v->{if(core!=null&&core.h2xUndo()){if(mAnnotationSessionEdits>0)mAnnotationSessionEdits--;mDocView.h2xRefreshPreserveViewport();}});
+		if(mTopRedo!=null)mTopRedo.setOnClickListener(v->{if(core!=null&&core.h2xRedo()){mAnnotationSessionEdits++;mDocView.h2xRefreshPreserveViewport();}});
+		if(mTopSave!=null)mTopSave.setOnClickListener(v->saveCurrentWithoutExit());
+	}
+	private void saveCurrentWithoutExit(){if(core==null||!core.h2xHasUnsavedChanges())return;if(mSourceUri!=null&&writeAnnotatedPdf(mSourceUri)){mAnnotationSessionEdits=0;return;}mExitAfterSave=false;startSaveAs();}
 
 	private void showAnnotationMenu(View anchor){
 		if(core==null || !core.h2xCanAnnotate()){Toast.makeText(this,"PDF này không cho phép chú thích",Toast.LENGTH_LONG).show();return;}
 		PopupMenu menu=new PopupMenu(this,anchor);
-		String[] items={"Vẽ tay","Highlight","Underline","Gạch ngang","Sticky note","Đổi màu bút","Undo","Redo","Xong / quay lại đọc","Lưu bản sao..."};
+		String[] items={"Vẽ tay","Highlight","Underline","Gạch ngang","Text Note","Ghi chú mũi tên","Undo","Redo","Xong / quay lại đọc","Lưu bản sao..."};
 		for(String s:items)menu.getMenu().add(s);
 		menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener(){public boolean onMenuItemClick(MenuItem item){
 			String t=item.getTitle().toString();
@@ -978,27 +1313,166 @@ public class DocumentActivity extends Activity
 			if("Highlight".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.HIGHLIGHT);return true;}
 			if("Underline".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.UNDERLINE);return true;}
 			if("Gạch ngang".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.STRIKEOUT);return true;}
-			if("Sticky note".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.NOTE);return true;}
-			if("Đổi màu bút".equals(t)){showAnnotationColorDialog();return true;}
-			if("Undo".equals(t)){if(core.h2xUndo())mDocView.refresh();else Toast.makeText(DocumentActivity.this,"Không có thao tác Undo",Toast.LENGTH_SHORT).show();return true;}
-			if("Redo".equals(t)){if(core.h2xRedo())mDocView.refresh();else Toast.makeText(DocumentActivity.this,"Không có thao tác Redo",Toast.LENGTH_SHORT).show();return true;}
+			if("Text Note".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.NOTE);return true;}
+			if("Ghi chú mũi tên".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.CALLOUT);return true;}
+			
+			if("Undo".equals(t)){if(core.h2xUndo())mDocView.h2xRefreshPreserveViewport();else Toast.makeText(DocumentActivity.this,"Không có thao tác Undo",Toast.LENGTH_SHORT).show();return true;}
+			if("Redo".equals(t)){if(core.h2xRedo())mDocView.h2xRefreshPreserveViewport();else Toast.makeText(DocumentActivity.this,"Không có thao tác Redo",Toast.LENGTH_SHORT).show();return true;}
 			if("Xong / quay lại đọc".equals(t)){setAnnotationMode(ReaderView.H2XAnnotationMode.NONE);return true;}
 			if("Lưu bản sao...".equals(t)){startSaveAs();return true;}
 			return false;
 		}});
 		menu.show();
 	}
-	private void showAnnotationColorDialog(){
-		final String[] names={"Cam H2X","Đỏ","Vàng","Xanh lá","Xanh dương","Tím","Đen","Trắng"};
-		final float[][] colors={{1f,.42f,0f},{1f,.18f,.18f},{1f,.82f,.12f},{.15f,.72f,.42f},{.18f,.48f,1f},{.62f,.28f,.88f},{.05f,.05f,.05f},{1f,1f,1f}};
-		new AlertDialog.Builder(this).setTitle("Chọn màu").setItems(names,(d,w)->{
-			mH2XAnnotationColor=colors[w];mNoteTextColor=colors[w];
-			int c=Color.rgb((int)(colors[w][0]*255),(int)(colors[w][1]*255),(int)(colors[w][2]*255));
-			if(mDocView!=null)mDocView.h2xSetLiveInkColor(c);
-			View dot=mButtonsView.findViewById(R.id.annotColor); if(dot instanceof TextView)((TextView)dot).setTextColor(c);
-			View noteDot=mButtonsView.findViewById(R.id.noteTextColor); if(noteDot instanceof TextView)((TextView)noteDot).setTextColor(c);
-		}).show();
+
+	private String effectiveNoteFont(){
+		String b=mNoteFontName==null?"Helvetica":mNoteFontName;
+		if("Helvetica".equals(b)){if(mNoteBold&&mNoteItalic)return "Helvetica-BoldOblique";if(mNoteBold)return "Helvetica-Bold";if(mNoteItalic)return "Helvetica-Oblique";}
+		if("Times-Roman".equals(b)){if(mNoteBold&&mNoteItalic)return "Times-BoldItalic";if(mNoteBold)return "Times-Bold";if(mNoteItalic)return "Times-Italic";}
+		if("Courier".equals(b)){if(mNoteBold&&mNoteItalic)return "Courier-BoldOblique";if(mNoteBold)return "Courier-Bold";if(mNoteItalic)return "Courier-Oblique";}
+		return b;
 	}
+	private void h2xSelectNote(int page,MuPDFCore.H2XFreeTextInfo info){
+		mSelectedNotePage=page;mSelectedNoteIndex=info==null?-1:info.index;mSelectedNoteInfo=info;
+		if(info!=null){
+			mNoteFontName=info.baseFont; mNoteFontSize=info.fontSize; mNoteBold=info.bold; mNoteItalic=info.italic;
+			mNoteTextColor=info.textColor; mNoteBackgroundColor=info.backgroundColor; mNoteAlignment=info.alignment;
+			refreshToolOptionLabels();
+		}
+		if(mDocView!=null){if(info==null)mDocView.h2xClearSelectedNote();else mDocView.h2xSetSelectedNote(page,info.index,info.rect,info.calloutTarget==null?null:new PointF(info.calloutTarget.x,info.calloutTarget.y));}
+	}
+	private void h2xClearNoteSelection(){
+		h2xSelectNote(-1,null);
+		if(mNotePropertyPopup!=null){mNotePropertyPopup.dismiss();mNotePropertyPopup=null;}
+	}
+	private void h2xHandleNoteTap(int page,PointF point){
+		MuPDFCore.H2XFreeTextInfo hit=core==null?null:core.h2xFindFreeTextAt(page,point);
+		if(hit==null){h2xClearNoteSelection();return;}
+		h2xSelectNote(page,hit);showNotePropertyPopup();
+	}
+	private void h2xHandleNoteDoubleTap(int page,PointF point){
+		MuPDFCore.H2XFreeTextInfo hit=core==null?null:core.h2xFindFreeTextAt(page,point);
+		if(hit!=null){h2xSelectNote(page,hit);showNotePropertyPopup();return;}
+		h2xClearNoteSelection();showNoteDialog(page,point);
+	}
+	private void h2xHandleNoteLongPress(int page,PointF point){
+		MuPDFCore.H2XFreeTextInfo hit=core==null?null:core.h2xFindFreeTextAt(page,point);
+		if(hit!=null){h2xSelectNote(page,hit);if(mNotePropertyPopup!=null)mNotePropertyPopup.dismiss();}
+		else h2xClearNoteSelection();
+	}
+	private void h2xCommitNoteRect(int page,int annotIndex,com.artifex.mupdf.fitz.Rect rect){
+		MuPDFCore.H2XFreeTextInfo now=core==null?null:core.h2xGetFreeText(page,annotIndex); if(now==null)return;
+		if(core.h2xUpdateFreeText(page,annotIndex,now.contents,effectiveNoteFont(),mNoteFontSize,mNoteTextColor,mNoteBackgroundColor,mNoteAlignment,rect)){
+			h2xAfterAnnotation(true);MuPDFCore.H2XFreeTextInfo updated=core.h2xGetFreeText(page,annotIndex);if(updated!=null)h2xSelectNote(page,updated);
+		}
+	}
+	private TextView notePopupButton(String text){
+		TextView v=new TextView(this);v.setText(text);v.setTextColor(Color.WHITE);v.setTextSize(12);v.setGravity(android.view.Gravity.CENTER);v.setPadding(dp(8),dp(6),dp(8),dp(6));return v;
+	}
+	private ImageButton notePopupIcon(int drawable,int tint){
+		ImageButton v=new ImageButton(this);
+		v.setImageResource(drawable);
+		v.setBackgroundColor(Color.TRANSPARENT);
+		v.setPadding(dp(6),dp(6),dp(6),dp(6));
+		v.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+		v.setColorFilter(tint);
+		v.setMinimumWidth(0);v.setMinimumHeight(0);
+		return v;
+	}
+	private TextView noteColorButton(float[] color,boolean transparent){
+		TextView v=notePopupButton(transparent?"▧":"●");v.setTextSize(19);v.setTextColor(transparent?Color.WHITE:colorInt(color));return v;
+	}
+	private void showNotePropertyPopup(){
+		if(mSelectedNoteInfo==null||mDocView==null)return;
+		if(mNotePropertyPopup!=null){try{mNotePropertyPopup.dismiss();}catch(Exception ignored){}mNotePropertyPopup=null;}
+
+		// Compact two-row palette: roughly 40% transparent, so it does not cover the PDF.
+		LinearLayout panel=new LinearLayout(this);panel.setOrientation(LinearLayout.VERTICAL);
+		panel.setPadding(dp(5),dp(4),dp(5),dp(4));
+		android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();
+		bg.setColor(Color.argb(153,24,24,26)); // 60% opacity = ~40% transparent
+		bg.setStroke(dp(1),Color.argb(145,255,106,0));
+		bg.setCornerRadius(dp(11));panel.setBackground(bg);
+
+		LinearLayout row1=new LinearLayout(this);row1.setOrientation(LinearLayout.HORIZONTAL);row1.setGravity(android.view.Gravity.CENTER);
+		LinearLayout row2=new LinearLayout(this);row2.setOrientation(LinearLayout.HORIZONTAL);row2.setGravity(android.view.Gravity.CENTER);
+		ImageButton edit=notePopupIcon(R.drawable.ic_edit_note_h2x,Color.WHITE),font=notePopupIcon(R.drawable.ic_font_h2x,Color.WHITE),plus=notePopupIcon(R.drawable.ic_zoom_in_h2x,Color.WHITE),minus=notePopupIcon(R.drawable.ic_zoom_out_h2x,Color.WHITE);
+		ImageButton textColor=notePopupIcon(R.drawable.ic_text_color_h2x,colorInt(mNoteTextColor)),background=notePopupIcon(R.drawable.ic_fill_h2x,mNoteBackgroundColor==null?Color.WHITE:colorInt(mNoteBackgroundColor));
+		int cell=dp(34);
+		row1.addView(edit,new LinearLayout.LayoutParams(0,cell,1f));row1.addView(font,new LinearLayout.LayoutParams(0,cell,1f));row1.addView(textColor,new LinearLayout.LayoutParams(0,cell,.78f));row1.addView(background,new LinearLayout.LayoutParams(0,cell,.78f));row1.addView(plus,new LinearLayout.LayoutParams(0,cell,.82f));row1.addView(minus,new LinearLayout.LayoutParams(0,cell,.82f));
+		edit.setOnClickListener(v->editSelectedNoteText());font.setOnClickListener(v->showSelectedNoteFontPicker());
+		textColor.setOnClickListener(v->showColorPalette("Màu chữ",c->{mNoteTextColor=c;applySelectedNoteStyle(null);showNotePropertyPopup();}));
+		background.setOnClickListener(v->showBackgroundPalette("Màu nền",c->{mNoteBackgroundColor=c;applySelectedNoteStyle(null);showNotePropertyPopup();}));
+		plus.setOnClickListener(v->{mNoteFontSize=Math.min(72f,mNoteFontSize+2f);applySelectedNoteStyle(null);showNotePropertyPopup();});
+		minus.setOnClickListener(v->{mNoteFontSize=Math.max(6f,mNoteFontSize-2f);applySelectedNoteStyle(null);showNotePropertyPopup();});
+
+		ImageButton bold=notePopupIcon(R.drawable.ic_bold_h2x,mNoteBold?Color.rgb(255,106,0):Color.WHITE),italic=notePopupIcon(R.drawable.ic_italic_h2x,mNoteItalic?Color.rgb(255,106,0):Color.WHITE),align=notePopupIcon(R.drawable.ic_align_h2x,Color.WHITE),erase=notePopupIcon(R.drawable.ic_eraser_h2x,Color.WHITE);
+		row2.addView(bold,new LinearLayout.LayoutParams(0,cell,1f));row2.addView(italic,new LinearLayout.LayoutParams(0,cell,1f));row2.addView(align,new LinearLayout.LayoutParams(0,cell,1f));row2.addView(erase,new LinearLayout.LayoutParams(0,cell,1f));
+		bold.setOnClickListener(v->{mNoteBold=!mNoteBold;applySelectedNoteStyle(null);showNotePropertyPopup();});
+		italic.setOnClickListener(v->{mNoteItalic=!mNoteItalic;applySelectedNoteStyle(null);showNotePropertyPopup();});
+		align.setOnClickListener(v->showAlignmentPicker(true));erase.setOnClickListener(v->deleteSelectedNote());
+		panel.addView(row1,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,cell));
+		panel.addView(row2,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,cell));
+
+		final int popupWidth=Math.min(getResources().getDisplayMetrics().widthPixels-dp(24),dp(360));
+		final int popupHeight=dp(76);
+		PopupWindow popup=new PopupWindow(panel,popupWidth,popupHeight,true);
+		popup.setOutsideTouchable(true);popup.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+		popup.setClippingEnabled(true);
+		if(android.os.Build.VERSION.SDK_INT>=21)popup.setElevation(dp(6));
+		mNotePropertyPopup=popup;
+
+		// Prefer ABOVE the selected note. If there is not enough room, fall below it.
+		android.graphics.RectF noteRect=mDocView.h2xGetSelectedNoteReaderRect();
+		int[] loc=new int[2];mDocView.getLocationOnScreen(loc);
+		int screenW=getResources().getDisplayMetrics().widthPixels,screenH=getResources().getDisplayMetrics().heightPixels;
+		int gap=dp(10),margin=dp(8);
+		int x=(screenW-popupWidth)/2,y=(screenH-popupHeight)/2;
+		if(noteRect!=null){
+			float cx=loc[0]+noteRect.centerX();
+			x=Math.round(cx-popupWidth/2f);
+			int above=Math.round(loc[1]+noteRect.top)-popupHeight-gap;
+			int below=Math.round(loc[1]+noteRect.bottom)+gap;
+			if(above>=margin)y=above;
+			else if(below+popupHeight<=screenH-margin)y=below;
+			else y=Math.max(margin,Math.min(screenH-popupHeight-margin,above));
+		}
+		x=Math.max(margin,Math.min(screenW-popupWidth-margin,x));
+		y=Math.max(margin,Math.min(screenH-popupHeight-margin,y));
+		try{popup.showAtLocation(mDocView,android.view.Gravity.TOP|android.view.Gravity.LEFT,x,y);}catch(Exception ignored){mNotePropertyPopup=null;}
+	}
+
+
+	private void showSelectedNoteFontPicker(){
+		String[] labels={"Sans","Serif","Mono"};String[] fonts={"Helvetica","Times-Roman","Courier"};int sel="Times-Roman".equals(mNoteFontName)?1:"Courier".equals(mNoteFontName)?2:0;
+		final AlertDialog[] h=new AlertDialog[1];h[0]=new AlertDialog.Builder(this).setTitle("Kiểu chữ").setSingleChoiceItems(labels,sel,(d,k)->{mNoteFontName=fonts[k];applySelectedNoteStyle(null);refreshToolOptionLabels();h[0].dismiss();showNotePropertyPopup();}).setNegativeButton("Hủy",null).create();h[0].show();
+	}
+
+	private void applySelectedNoteStyle(String replacementText){
+		if(mSelectedNoteInfo==null)return;String text=replacementText==null?mSelectedNoteInfo.contents:replacementText;
+		if(core.h2xUpdateFreeText(mSelectedNotePage,mSelectedNoteIndex,text,effectiveNoteFont(),mNoteFontSize,mNoteTextColor,mNoteBackgroundColor,mNoteAlignment,mSelectedNoteInfo.rect)){
+			h2xAfterAnnotation(true);MuPDFCore.H2XFreeTextInfo u=core.h2xGetFreeText(mSelectedNotePage,mSelectedNoteIndex);if(u!=null)h2xSelectNote(mSelectedNotePage,u);
+		}
+	}
+	private void editSelectedNoteText(){
+		if(mSelectedNoteInfo==null)return;
+		final LinearLayout wrap=new LinearLayout(this);wrap.setOrientation(LinearLayout.VERTICAL);wrap.setPadding(dp(12),dp(4),dp(12),0);
+		final EditText input=new EditText(this);input.setText(mSelectedNoteInfo.contents);input.setMinLines(4);input.setTextSize(mNoteFontSize);input.setTextColor(Color.WHITE);input.setHintTextColor(Color.GRAY);input.setGravity((mNoteAlignment==1?android.view.Gravity.CENTER_HORIZONTAL:mNoteAlignment==2?android.view.Gravity.RIGHT:android.view.Gravity.LEFT)|android.view.Gravity.CENTER_VERTICAL);input.setSelection(input.getText().length());
+		final LinearLayout styleRow=new LinearLayout(this);styleRow.setOrientation(LinearLayout.HORIZONTAL);
+		final ImageButton b=notePopupIcon(R.drawable.ic_bold_h2x,mNoteBold?Color.rgb(255,106,0):Color.WHITE),it=notePopupIcon(R.drawable.ic_italic_h2x,mNoteItalic?Color.rgb(255,106,0):Color.WHITE);styleRow.addView(b,new LinearLayout.LayoutParams(0,dp(44),1f));styleRow.addView(it,new LinearLayout.LayoutParams(0,dp(44),1f));
+		final Runnable refreshInput=()->{int style=(mNoteBold?android.graphics.Typeface.BOLD:0)|(mNoteItalic?android.graphics.Typeface.ITALIC:0);input.setTypeface(android.graphics.Typeface.create("Times-Roman".equals(mNoteFontName)?android.graphics.Typeface.SERIF:"Courier".equals(mNoteFontName)?android.graphics.Typeface.MONOSPACE:android.graphics.Typeface.SANS_SERIF,style));b.setColorFilter(mNoteBold?Color.rgb(255,106,0):Color.WHITE);it.setColorFilter(mNoteItalic?Color.rgb(255,106,0):Color.WHITE);};
+		b.setOnClickListener(v->{mNoteBold=!mNoteBold;refreshInput.run();});it.setOnClickListener(v->{mNoteItalic=!mNoteItalic;refreshInput.run();});refreshInput.run();wrap.addView(input,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(150)));wrap.addView(styleRow,new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(44)));
+		new AlertDialog.Builder(this).setTitle(mSelectedNoteInfo.callout?"Sửa ghi chú mũi tên":"Sửa Text Note").setView(wrap).setNegativeButton("Hủy",null).setPositiveButton("Lưu",(d,w)->{applySelectedNoteStyle(input.getText().toString());showNotePropertyPopup();}).show();
+	}
+
+	private void resizeSelectedNoteFrame(float factor){
+		if(mSelectedNoteInfo==null)return;com.artifex.mupdf.fitz.Rect r=mSelectedNoteInfo.rect;float w=Math.max(60f,(r.x1-r.x0)*factor),h=Math.max(40f,(r.y1-r.y0)*factor);
+		h2xCommitNoteRect(mSelectedNotePage,mSelectedNoteIndex,new com.artifex.mupdf.fitz.Rect(r.x0,r.y0,r.x0+w,r.y0+h));showNotePropertyPopup();
+	}
+	private void deleteSelectedNote(){
+		if(mSelectedNoteInfo==null)return;if(core.h2xDeleteFreeText(mSelectedNotePage,mSelectedNoteIndex)){h2xAfterAnnotation(true);h2xClearNoteSelection();mDocView.h2xRefreshPreserveViewport();}
+	}
+
 	private void showNoteDialog(final int page,final PointF point){
 		final EditText input=new EditText(this);
 		input.setHint("Nhập ghi chú...");
@@ -1006,6 +1480,7 @@ public class DocumentActivity extends Activity
 		input.setTextSize(mNoteFontSize);
 		input.setTextColor(Color.WHITE);
 		input.setHintTextColor(Color.GRAY);
+		input.setGravity((mNoteAlignment==1?android.view.Gravity.CENTER_HORIZONTAL:mNoteAlignment==2?android.view.Gravity.RIGHT:android.view.Gravity.LEFT)|android.view.Gravity.CENTER_VERTICAL);
 		input.setTypeface(android.graphics.Typeface.create(
 			"Times-Roman".equals(mNoteFontName)?android.graphics.Typeface.SERIF:
 			"Courier".equals(mNoteFontName)?android.graphics.Typeface.MONOSPACE:
@@ -1014,9 +1489,28 @@ public class DocumentActivity extends Activity
 		new AlertDialog.Builder(this).setTitle("Ghi chú")
 			.setMessage("Font: "+noteFontLabel()+"  •  "+((int)mNoteFontSize)+" pt")
 			.setView(input).setNegativeButton("Hủy",null)
-			.setPositiveButton("Thêm",(d,w)->h2xAfterAnnotation(core.h2xAddFreeText(page,point,input.getText().toString(),mNoteFontName,mNoteFontSize,mNoteTextColor)))
+			.setPositiveButton("Thêm",(d,w)->h2xAfterAnnotation(core.h2xAddFreeText(page,point,input.getText().toString(),effectiveNoteFont(),mNoteFontSize,mNoteTextColor,mNoteBackgroundColor,mNoteAlignment)))
 			.show();
 	}
+	private void showCalloutDialog(final int page,final PointF target,final PointF boxPoint){
+		final EditText input=new EditText(this);
+		input.setHint("Nhập ghi chú mũi tên...");
+		input.setMinLines(2);
+		input.setTextSize(mNoteFontSize);
+		input.setTextColor(Color.WHITE);
+		input.setHintTextColor(Color.GRAY);
+		input.setGravity((mNoteAlignment==1?android.view.Gravity.CENTER_HORIZONTAL:mNoteAlignment==2?android.view.Gravity.RIGHT:android.view.Gravity.LEFT)|android.view.Gravity.CENTER_VERTICAL);
+		input.setTypeface(android.graphics.Typeface.create(
+			"Times-Roman".equals(mNoteFontName)?android.graphics.Typeface.SERIF:
+			"Courier".equals(mNoteFontName)?android.graphics.Typeface.MONOSPACE:android.graphics.Typeface.SANS_SERIF,
+			(mNoteBold?android.graphics.Typeface.BOLD:0)|(mNoteItalic?android.graphics.Typeface.ITALIC:0)));
+		new AlertDialog.Builder(this).setTitle("Ghi chú mũi tên")
+			.setMessage("Kéo từ vị trí cần chỉ tới vị trí đặt ghi chú")
+			.setView(input).setNegativeButton("Hủy",null)
+			.setPositiveButton("Thêm",(d,w)->h2xAfterAnnotation(core.h2xAddFreeTextCallout(page,target,boxPoint,input.getText().toString(),effectiveNoteFont(),mNoteFontSize,mNoteTextColor,mNoteBackgroundColor,mNoteAlignment)))
+			.show();
+	}
+
 	private void startSaveAs(){
 		if(core==null || !core.h2xHasUnsavedChanges()){Toast.makeText(this,"Chưa có thay đổi để lưu",Toast.LENGTH_SHORT).show();return;}
 		Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT);i.addCategory(Intent.CATEGORY_OPENABLE);i.setType("application/pdf");
@@ -1044,8 +1538,9 @@ public class DocumentActivity extends Activity
 		PopupMenu menu = new PopupMenu(this, anchor);
 		menu.getMenu().add("Vừa trang");
 		menu.getMenu().add("Vừa chiều rộng");
+		menu.getMenu().add("Tìm kiếm");
 		menu.getMenu().add("Đi tới trang...");
-		menu.getMenu().add(mDocView != null && mDocView.h2xIsHorizontalScrolling() ? "Chuyển sang cuộn dọc" : "Chuyển sang cuộn ngang");
+		menu.getMenu().add(mDocView != null && mDocView.h2xIsHorizontalScrolling() ? "Chuyển sang đọc liên tục" : "Chuyển sang từng trang");
 		menu.getMenu().add("Danh sách đánh dấu");
 		menu.getMenu().add("Presentation mode");
 		menu.getMenu().add("Chia sẻ PDF");
@@ -1063,15 +1558,18 @@ public class DocumentActivity extends Activity
 					Toast.makeText(DocumentActivity.this, "Fit Width", Toast.LENGTH_SHORT).show();
 					return true;
 				}
+				if ("Tìm kiếm".equals(title)) { searchModeOn(); return true; }
 				if ("Đi tới trang...".equals(title)) { showGoToPageDialog(); return true; }
-				if ("Chuyển sang cuộn dọc".equals(title)) {
+				if ("Chuyển sang đọc liên tục".equals(title)) {
 					mDocView.h2xSetHorizontalScrolling(false);
-					Toast.makeText(DocumentActivity.this, "Cuộn dọc", Toast.LENGTH_SHORT).show();
+					mDocView.h2xSetContinuousVertical(true);
+					mDocView.post(() -> mDocView.h2xFitWidth());
 					return true;
 				}
-				if ("Chuyển sang cuộn ngang".equals(title)) {
+				if ("Chuyển sang từng trang".equals(title)) {
+					mDocView.h2xSetContinuousVertical(false);
 					mDocView.h2xSetHorizontalScrolling(true);
-					Toast.makeText(DocumentActivity.this, "Cuộn ngang", Toast.LENGTH_SHORT).show();
+					mDocView.post(() -> mDocView.h2xFitPage());
 					return true;
 				}
 				if ("Danh sách đánh dấu".equals(title)) { showBookmarksDialog(); return true; }
@@ -1274,6 +1772,7 @@ public class DocumentActivity extends Activity
 		View decor = getWindow().getDecorView();
 		decor.setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
 		getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+		if(mDocView!=null){mDocView.h2xSetHorizontalScrolling(false);mDocView.post(() -> mDocView.h2xFitWidth());}
 	}
 
 	private void rememberInH2XLibrary() {
@@ -1442,7 +1941,8 @@ public class DocumentActivity extends Activity
 		mActionBar = (LinearLayout)mButtonsView.findViewById(R.id.actionBar);
 		mSearchBar = (LinearLayout)mButtonsView.findViewById(R.id.searchBar);
 		mAnnotationBar = mButtonsView.findViewById(R.id.annotationBar);
-		mNoteFormatBar = mButtonsView.findViewById(R.id.noteFormatBar);
+		mEditBar = mButtonsView.findViewById(R.id.editBar);
+		mToolOptionBar=mButtonsView.findViewById(R.id.toolOptionBar); mPenOptions=mButtonsView.findViewById(R.id.penOptions); mHighlightOptions=mButtonsView.findViewById(R.id.highlightOptions); mUnderlineOptions=mButtonsView.findViewById(R.id.underlineOptions); mStrikeOptions=mButtonsView.findViewById(R.id.strikeOptions); mTextOptions=mButtonsView.findViewById(R.id.textOptions); mTopUndo=mButtonsView.findViewById(R.id.topUndo); mTopRedo=mButtonsView.findViewById(R.id.topRedo); mTopSave=mButtonsView.findViewById(R.id.topSave);
 		mBottomBar = (LinearLayout)mButtonsView.findViewById(R.id.bottomBar);
 		mSearchBack = (ImageButton)mButtonsView.findViewById(R.id.searchBack);
 		mSearchFwd = (ImageButton)mButtonsView.findViewById(R.id.searchForward);
@@ -1454,6 +1954,7 @@ public class DocumentActivity extends Activity
 		mBookmarkButton = (ImageButton)mButtonsView.findViewById(R.id.bookmarkButton);
 		mMoreButton = (ImageButton)mButtonsView.findViewById(R.id.moreButton);
 		mAnnotationAction = mButtonsView.findViewById(R.id.annotationAction);
+		mEditAction = mButtonsView.findViewById(R.id.editAction);
 		mMoreAction = mButtonsView.findViewById(R.id.moreAction);
 		mTopBarSwitcher.setVisibility(View.INVISIBLE);
 		mPageNumberView.setVisibility(View.INVISIBLE);
@@ -1461,10 +1962,13 @@ public class DocumentActivity extends Activity
 		mTopBar.setVisibility(View.VISIBLE);
 		mSearchBar.setVisibility(View.GONE);
 		if (mAnnotationBar != null) mAnnotationBar.setVisibility(View.GONE);
-		if (mNoteFormatBar != null) mNoteFormatBar.setVisibility(View.GONE);
+		if (mEditBar != null) mEditBar.setVisibility(View.GONE);
+		if(mToolOptionBar!=null)mToolOptionBar.setVisibility(View.GONE);
 		mBottomBar.setVisibility(View.INVISIBLE);
 		bindAnnotationToolbar();
-		bindNoteFormatBar();
+		bindEditToolbar();
+		bindToolOptions();
+		bindTopEditorActions();
 	}
 
 	private void showKeyboard() {

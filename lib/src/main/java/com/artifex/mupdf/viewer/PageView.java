@@ -362,6 +362,44 @@ public class PageView extends ViewGroup {
 		requestLayout();
 	}
 
+	/**
+	 * Re-render this page without blanking/removing the currently displayed bitmap.
+	 * This is used after annotations so handwriting can continue without the full-screen
+	 * flash caused by rebuilding the ReaderView child hierarchy.
+	 */
+	public void h2xRefreshInPlace() {
+		if (mSize == null || mEntire == null || mEntireBm == null) return;
+		if (mDrawEntire != null) {
+			mDrawEntire.cancel();
+			mDrawEntire = null;
+		}
+		final Bitmap nextBitmap;
+		try {
+			nextBitmap = Bitmap.createBitmap(mEntireBm.getWidth(), mEntireBm.getHeight(), Config.ARGB_8888);
+		} catch (Throwable t) {
+			Log.w(APP, "Unable to allocate annotation refresh bitmap", t);
+			return;
+		}
+
+		mDrawEntire = new CancellableAsyncTask<Void, Boolean>(
+				getDrawPageTask(nextBitmap, mSize.x, mSize.y, 0, 0, mSize.x, mSize.y)) {
+			@Override public void onPostExecute(Boolean result) {
+				if (result != null && result.booleanValue()) {
+					Bitmap old = mEntireBm;
+					mEntireBm = nextBitmap;
+					mEntire.setImageBitmap(mEntireBm);
+					mEntire.invalidate();
+					removeHq();
+					if (old != null && old != mEntireBm && !old.isRecycled()) old.recycle();
+				} else if (!nextBitmap.isRecycled()) {
+					nextBitmap.recycle();
+				}
+				mDrawEntire = null;
+			}
+		};
+		mDrawEntire.execute();
+	}
+
 	public void setSearchBoxes(Quad searchBoxes[][]) {
 		mSearchBoxes = searchBoxes;
 		if (mSearchView != null)
@@ -586,6 +624,12 @@ public class PageView extends ViewGroup {
 		float scale = mSourceScale*(float)getWidth()/(float)mSize.x;
 		if (scale <= 0) scale = 1.0f;
 		return new PointF((readerX-getLeft())/scale, (readerY-getTop())/scale);
+	}
+
+	public PointF h2xPagePointToReader(float pageX, float pageY) {
+		float scale = mSourceScale*(float)getWidth()/(float)mSize.x;
+		if (scale <= 0) scale = 1.0f;
+		return new PointF(getLeft()+pageX*scale, getTop()+pageY*scale);
 	}
 
 	public int hitLink(float x, float y) {

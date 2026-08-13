@@ -356,7 +356,8 @@ public class LibraryActivity extends Activity {
 
     private void tintNav(ImageView icon, TextView label, boolean selected) {
         int color = selected ? ACCENT : MUTED;
-        icon.setColorFilter(color);
+        icon.clearColorFilter();
+        icon.setAlpha(selected ? 1f : 0.72f);
         label.setTextColor(color);
     }
 
