@@ -10,6 +10,7 @@ import com.artifex.mupdf.fitz.Page;
 import com.artifex.mupdf.fitz.PDFAnnotation;
 import com.artifex.mupdf.fitz.PDFDocument;
 import com.artifex.mupdf.fitz.PDFPage;
+import com.artifex.mupdf.fitz.PDFWidget;
 import com.artifex.mupdf.fitz.Point;
 import com.artifex.mupdf.fitz.Quad;
 import com.artifex.mupdf.fitz.Rect;
@@ -584,6 +585,39 @@ public class MuPDFCore
 		catch(Throwable e){h2xAbandon(pdf);Log.e(APP,"Delete text failed",e);return false;}finally{if(p!=null)p.destroy();}
 	}
 
+
+	/* H2X Reader v2.3 Text Recognition / OCR-ready --------------------------- */
+	public static class H2XTextRecognitionInfo {
+		public final int page; public final String text; public final int chars; public final boolean hasNativeText;
+		H2XTextRecognitionInfo(int p,String t){page=p;text=t==null?"":t;chars=text.trim().length();hasNativeText=chars>0;}
+	}
+	public synchronized H2XTextRecognitionInfo h2xExtractPageText(int pageNum){
+		Page pg=null; StructuredText st=null;
+		try{
+			pg=doc.loadPage(pageNum); st=pg.toStructuredText("preserve-whitespace,dehyphenate");
+			StringBuilder out=new StringBuilder(); StructuredText.TextBlock[] blocks=st.getBlocks();
+			if(blocks!=null)for(StructuredText.TextBlock b:blocks){if(b==null||b.lines==null)continue;for(StructuredText.TextLine line:b.lines){if(line==null||line.chars==null)continue;for(StructuredText.TextChar ch:line.chars){if(ch!=null)out.appendCodePoint(ch.c);}out.append('\n');}if(out.length()>0)out.append('\n');}
+			return new H2XTextRecognitionInfo(pageNum,out.toString().trim());
+		}catch(Throwable e){Log.w(APP,"Text recognition failed page "+pageNum,e);return new H2XTextRecognitionInfo(pageNum,"");}
+		finally{if(st!=null)try{st.destroy();}catch(Throwable ignored){}if(pg!=null)try{pg.destroy();}catch(Throwable ignored){}}
+	}
+	public synchronized boolean h2xPageHasNativeText(int pageNum){return h2xExtractPageText(pageNum).hasNativeText;}
+	public int h2xPageCount(){return countPages();}
+
+	/** Render a page at OCR-friendly resolution without changing the visible ReaderView. */
+	public synchronized Bitmap h2xRenderPageForOcr(int pageNum,int maxDimension){
+		if(pageNum<0||pageNum>=pageCount)return null;
+		try{
+			PointF size=getPageSize(pageNum); if(size==null||size.x<=0||size.y<=0)return null;
+			int max=Math.max(1200,Math.min(2600,maxDimension));
+			float scale=max/Math.max(size.x,size.y);
+			int w=Math.max(1,Math.round(size.x*scale)),h=Math.max(1,Math.round(size.y*scale));
+			Bitmap bm=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888); bm.eraseColor(0xFFFFFFFF);
+			drawPage(bm,pageNum,w,h,0,0,w,h,new Cookie());
+			return bm;
+		}catch(Throwable e){Log.e(APP,"OCR page render failed: "+pageNum,e);return null;}
+	}
+
 	public static class H2XLinkInfo { public final int index; public final Rect rect; public final String uri; H2XLinkInfo(int i,Rect r,String u){index=i;rect=r;uri=u;} }
 	public synchronized H2XLinkInfo h2xFindLinkAt(int pageNum,PointF at){PDFDocument pdf=h2xPdf();if(pdf==null||at==null)return null;PDFPage p=null;try{p=(PDFPage)pdf.loadPage(pageNum);Link[] links=p.getLinks();if(links==null)return null;for(int i=links.length-1;i>=0;i--){Link l=links[i];if(l==null)continue;Rect r=l.getBounds();if(h2xContains(r,at,6f)){String u=l.getURI();for(Link x:links)if(x!=null)try{x.destroy();}catch(Throwable ignored){}return new H2XLinkInfo(i,new Rect(r),u);}}for(Link x:links)if(x!=null)try{x.destroy();}catch(Throwable ignored){}return null;}catch(Throwable e){Log.w(APP,"Link hit-test failed",e);return null;}finally{if(p!=null)p.destroy();}}
 	public synchronized boolean h2xAddUriLink(int pageNum,Rect rect,String uri){PDFDocument pdf=h2xPdf();if(pdf==null||rect==null||uri==null||uri.trim().isEmpty())return false;PDFPage p=null;Link l=null;try{h2xBegin(pdf,"H2X Add Link");p=(PDFPage)pdf.loadPage(pageNum);l=p.createLink(rect,uri.trim());p.update();h2xEnd(pdf);h2xInvalidatePageCache(pageNum);return true;}catch(Throwable e){h2xAbandon(pdf);Log.e(APP,"Add link failed",e);return false;}finally{if(l!=null)try{l.destroy();}catch(Throwable ignored){}if(p!=null)p.destroy();}}
@@ -640,4 +674,26 @@ public class MuPDFCore
 		reflowable = doc.isReflowable();
 		return authenticated;
 	}
+	// H2X v2.2 - Interactive PDF forms
+	public static class H2XFormField {
+		public int page,index,type; public String name,label,value; public String[] options;
+		public boolean readOnly,multiline,password,signed; public int signatureStatus; public Rect bounds;
+		H2XFormField(int pg,int ix,PDFWidget w){page=pg;index=ix;type=w.getFieldType();
+			try{name=w.getName();}catch(Throwable e){name=null;} try{label=w.getLabel();}catch(Throwable e){label=null;}
+			try{value=w.getValue();}catch(Throwable e){value="";} try{options=w.getOptions();}catch(Throwable e){options=null;}
+			try{readOnly=w.isReadOnly();}catch(Throwable e){readOnly=false;} try{multiline=w.isMultiline();}catch(Throwable e){multiline=false;}
+			try{password=w.isPassword();}catch(Throwable e){password=false;} try{bounds=new Rect(w.getBounds());}catch(Throwable e){bounds=null;}
+			if(type==PDFWidget.TYPE_SIGNATURE){try{signed=w.isSigned();}catch(Throwable e){signed=false;}try{signatureStatus=w.validateSignature();}catch(Throwable e){signatureStatus=-1;}}
+		}
+		public String displayName(){String s=label;if(s==null||s.trim().isEmpty())s=name;if(s==null||s.trim().isEmpty())s="Field "+(index+1);return s;}
+	}
+	public synchronized ArrayList<H2XFormField> h2xListFormFields(int maxFields){
+		ArrayList<H2XFormField> out=new ArrayList<>();PDFDocument pdf=h2xPdf();if(pdf==null)return out;int cap=Math.max(1,maxFields);
+		for(int pg=0;pg<pageCount&&out.size()<cap;pg++){PDFPage p=null;try{p=(PDFPage)pdf.loadPage(pg);PDFWidget[] ww=p.getWidgets();if(ww==null)continue;for(int i=0;i<ww.length&&out.size()<cap;i++)if(ww[i]!=null)out.add(new H2XFormField(pg,i,ww[i]));}catch(Throwable e){Log.w(APP,"Form scan page "+pg,e);}finally{if(p!=null)p.destroy();}}return out;
+	}
+	private PDFWidget h2xWidgetAt(PDFPage p,int index){PDFWidget[] ww=p.getWidgets();return ww!=null&&index>=0&&index<ww.length?ww[index]:null;}
+	public synchronized boolean h2xSetFormText(int pageNum,int index,String value){PDFDocument pdf=h2xPdf();if(pdf==null)return false;PDFPage p=null;try{h2xBegin(pdf,"H2X Fill Text Field");p=(PDFPage)pdf.loadPage(pageNum);PDFWidget w=h2xWidgetAt(p,index);if(w==null||w.isReadOnly()||w.getFieldType()!=PDFWidget.TYPE_TEXT){h2xAbandon(pdf);return false;}boolean ok=w.setTextValue(value==null?"":value);p.update();if(ok)h2xEnd(pdf);else h2xAbandon(pdf);h2xInvalidatePageCache(pageNum);return ok;}catch(Throwable e){h2xAbandon(pdf);Log.e(APP,"Set form text failed",e);return false;}finally{if(p!=null)p.destroy();}}
+	public synchronized boolean h2xSetFormChoice(int pageNum,int index,String value){PDFDocument pdf=h2xPdf();if(pdf==null)return false;PDFPage p=null;try{h2xBegin(pdf,"H2X Fill Choice Field");p=(PDFPage)pdf.loadPage(pageNum);PDFWidget w=h2xWidgetAt(p,index);if(w==null||w.isReadOnly()||!(w.getFieldType()==PDFWidget.TYPE_COMBOBOX||w.getFieldType()==PDFWidget.TYPE_LISTBOX)){h2xAbandon(pdf);return false;}boolean ok=w.setChoiceValue(value);p.update();if(ok)h2xEnd(pdf);else h2xAbandon(pdf);h2xInvalidatePageCache(pageNum);return ok;}catch(Throwable e){h2xAbandon(pdf);Log.e(APP,"Set form choice failed",e);return false;}finally{if(p!=null)p.destroy();}}
+	public synchronized boolean h2xToggleFormButton(int pageNum,int index){PDFDocument pdf=h2xPdf();if(pdf==null)return false;PDFPage p=null;try{h2xBegin(pdf,"H2X Toggle Form Field");p=(PDFPage)pdf.loadPage(pageNum);PDFWidget w=h2xWidgetAt(p,index);if(w==null||w.isReadOnly()||!(w.getFieldType()==PDFWidget.TYPE_CHECKBOX||w.getFieldType()==PDFWidget.TYPE_RADIOBUTTON)){h2xAbandon(pdf);return false;}boolean ok=w.toggle();p.update();if(ok)h2xEnd(pdf);else h2xAbandon(pdf);h2xInvalidatePageCache(pageNum);return ok;}catch(Throwable e){h2xAbandon(pdf);Log.e(APP,"Toggle form field failed",e);return false;}finally{if(p!=null)p.destroy();}}
+
 }

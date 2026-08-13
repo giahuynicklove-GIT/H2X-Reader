@@ -5,7 +5,7 @@
             <LinearLayout android:id="@+id/brandHeader" android:layout_width="match_parent" android:layout_height="42dp" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="14dp" android:paddingRight="10dp" android:paddingTop="6dp">
                 <ImageView android:layout_width="38dp" android:layout_height="30dp" android:scaleType="centerInside" android:padding="2dp" android:background="@drawable/h2x_logo_surface" android:contentDescription="H2X" android:src="@drawable/h2x_reader_logo"/>
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="9dp" android:text="H2X Reader" android:textStyle="bold" android:textSize="15sp" android:textColor="@color/h2x_reader_text"/>
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:text="v2.1.0" android:textSize="11sp" android:textColor="@color/h2x_reader_muted"/>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginLeft="8dp" android:text="v2.3.1" android:textSize="11sp" android:textColor="@color/h2x_reader_muted"/>
             </LinearLayout>
             <LinearLayout android:id="@+id/actionBar" android:layout_width="match_parent" android:layout_height="54dp" android:gravity="center_vertical" android:orientation="horizontal" android:paddingLeft="6dp" android:paddingRight="4dp">
                 <TextView android:id="@+id/backButton" android:layout_width="56dp" android:layout_height="42dp" android:gravity="center" android:background="@drawable/h2x_top_action_bg" android:text="Done" android:textStyle="bold" android:textSize="13sp" android:textColor="#FFFF6A00"/>
@@ -41,6 +41,8 @@
                     <ImageButton android:id="@+id/editLinkTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_link_edit_h2x" android:contentDescription="Link"/>
                     <ImageButton android:id="@+id/editCropTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_crop_h2x" android:contentDescription="Crop"/>
                     <ImageButton android:id="@+id/editRotateTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_rotate_h2x" android:contentDescription="Rotate"/>
+                    <ImageButton android:id="@+id/editFormTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_form_h2x" android:contentDescription="Biểu mẫu"/>
+                    <ImageButton android:id="@+id/editOcrTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_ocr_h2x" android:contentDescription="Nhận dạng Text"/>
                     <ImageButton android:id="@+id/editAdvancedTool" android:layout_width="46dp" android:layout_height="42dp" android:layout_marginLeft="5dp" android:background="@drawable/h2x_annot_tool_bg" android:src="@drawable/ic_edit_more_h2x" android:contentDescription="Công cụ Edit khác"/>
                 </LinearLayout>
             </HorizontalScrollView>

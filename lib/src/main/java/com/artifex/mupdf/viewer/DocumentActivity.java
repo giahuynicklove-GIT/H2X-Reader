@@ -2,11 +2,14 @@ package com.artifex.mupdf.viewer;
 
 import com.artifex.mupdf.fitz.SeekableInputStream;
 import com.artifex.mupdf.fitz.PDFAnnotation;
+import com.artifex.mupdf.fitz.PDFWidget;
 
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ContentResolver;
+import android.content.ClipboardManager;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.DialogInterface.OnCancelListener;
 import android.content.DialogInterface;
@@ -114,6 +117,8 @@ public class DocumentActivity extends Activity
 	private ImageButton  mSearchClose;
 	private EditText     mSearchText;
 	private SearchTask   mSearchTask;
+	private H2XOcrEngine mH2XOcrEngine;
+	private static final String H2X_OCR_PREFS="h2x_ocr_cache_v1";
 	private AlertDialog.Builder mAlertBuilder;
 	private boolean    mLinkHighlight = false;
 	private final Handler mHandler = new Handler();
@@ -813,6 +818,7 @@ public class DocumentActivity extends Activity
 		if (core != null)
 			core.onDestroy();
 		core = null;
+		if (mH2XOcrEngine != null) { try { mH2XOcrEngine.close(); } catch (Throwable ignored) {} mH2XOcrEngine = null; }
 		super.onDestroy();
 	}
 
@@ -1201,8 +1207,11 @@ public class DocumentActivity extends Activity
 		v=mButtonsView.findViewById(R.id.editLinkTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.LINK);h2xShowToolHint(x,"Link");});
 		v=mButtonsView.findViewById(R.id.editCropTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Crop trang");showCropDialog(h2xCurrentPage());});
 		v=mButtonsView.findViewById(R.id.editRotateTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Xoay trang");int p=h2xCurrentPage();if(core.h2xRotatePage(p,90)){mDocView.h2xRefreshPreserveViewport();}});
+		v=mButtonsView.findViewById(R.id.editFormTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Biểu mẫu");showFormManager();});
+		v=mButtonsView.findViewById(R.id.editOcrTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Nhận dạng Text");showTextRecognitionMenu(x);});
 		v=mButtonsView.findViewById(R.id.editAdvancedTool);if(v!=null)v.setOnClickListener(x->{setEditMode(ReaderView.H2XEditMode.NONE);h2xShowToolHint(x,"Công cụ Edit");showAdvancedEditMenu(x);});
 	}
+
 	private void enterEditToolbar(){
 		if(mH2XAnnotationMode!=ReaderView.H2XAnnotationMode.NONE){h2xShortWarning("Thoát khỏi phần Chú thích để sang Chỉnh sửa.");return;}
 		if(core==null||!core.h2xCanAnnotate()){h2xShortWarning("PDF này không cho phép chỉnh sửa");return;}
@@ -1270,6 +1279,81 @@ public class DocumentActivity extends Activity
 		new AlertDialog.Builder(this).setTitle("Page Number").setView(b).setSingleChoiceItems(posLabels,1,(d,w)->pos[0]=w<3?w+3:w-3).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{String tpl=prefix.getText().toString()+"{n}"+suffix.getText().toString();if(core.h2xAddOverlayRange("PAGE_NO",tpl,h2xInt(from,1)-1,h2xInt(to,core.countPages())-1,pos[0],10f,.95f,new float[]{.2f,.2f,.2f}))mDocView.h2xRefreshPreserveViewport();}).show();
 	}
 
+
+	private String h2xFormTypeLabel(int type){
+		if(type==PDFWidget.TYPE_TEXT)return "Text";if(type==PDFWidget.TYPE_CHECKBOX)return "Checkbox";if(type==PDFWidget.TYPE_RADIOBUTTON)return "Radio";
+		if(type==PDFWidget.TYPE_COMBOBOX)return "Combo";if(type==PDFWidget.TYPE_LISTBOX)return "List";if(type==PDFWidget.TYPE_SIGNATURE)return "Signature";if(type==PDFWidget.TYPE_BUTTON)return "Button";return "Field";
+	}
+	private String h2xSignatureStatus(MuPDFCore.H2XFormField f){
+		if(!f.signed)return "Chưa ký";switch(f.signatureStatus){case PDFWidget.SIGNATURE_ERROR_OKAY:return "Chữ ký hợp lệ";case PDFWidget.SIGNATURE_ERROR_NO_CERTIFICATE:return "Không có certificate";case PDFWidget.SIGNATURE_ERROR_DIGEST_FAILURE:return "Digest không hợp lệ";case PDFWidget.SIGNATURE_ERROR_SELF_SIGNED:return "Certificate tự ký";case PDFWidget.SIGNATURE_ERROR_SELF_SIGNED_IN_CHAIN:return "Có certificate tự ký trong chain";case PDFWidget.SIGNATURE_ERROR_NOT_TRUSTED:return "Certificate chưa được tin cậy";default:return "Đã ký (trạng thái "+f.signatureStatus+")";}
+	}
+	private TextView h2xFormLabel(String text){TextView v=new TextView(this);v.setText(text);v.setTextColor(Color.LTGRAY);v.setTextSize(11);v.setPadding(dp(4),dp(5),dp(4),dp(3));return v;}
+
+	private void showTextRecognitionMenu(View anchor){
+		PopupMenu pm=new PopupMenu(this,anchor);
+		pm.getMenu().add("Đọc Text trang hiện tại");
+		pm.getMenu().add("OCR trang hiện tại");
+		pm.getMenu().add("OCR nhiều trang");
+		pm.getMenu().add("Tìm trong OCR");
+		pm.getMenu().add("Kiểm tra toàn bộ tài liệu");
+		pm.setOnMenuItemClickListener(item->{String s=item.getTitle().toString();if(s.startsWith("Đọc")){h2xReadCurrentPageText();return true;}if(s.equals("OCR trang hiện tại")){h2xOcrCurrentPage();return true;}if(s.startsWith("OCR nhiều")){h2xShowOcrRangeDialog();return true;}if(s.startsWith("Tìm trong")){h2xShowOcrSearchDialog();return true;}if(s.startsWith("Kiểm tra")){h2xScanDocumentForText();return true;}return false;});
+		pm.show();
+	}
+	private String h2xOcrKey(int page){return (mDocKey==null?"document":mDocKey)+":"+page;}
+	private void h2xSaveOcrText(int page,String value){getSharedPreferences(H2X_OCR_PREFS,MODE_PRIVATE).edit().putString(h2xOcrKey(page),value==null?"":value).apply();}
+	private String h2xLoadOcrText(int page){return getSharedPreferences(H2X_OCR_PREFS,MODE_PRIVATE).getString(h2xOcrKey(page),"");}
+	private H2XOcrEngine h2xOcrEngine(){if(mH2XOcrEngine==null)mH2XOcrEngine=new H2XOcrEngine();return mH2XOcrEngine;}
+
+	private void h2xReadCurrentPageText(){
+		final int page=h2xCurrentPage(); MuPDFCore.H2XTextRecognitionInfo info=core.h2xExtractPageText(page);
+		String value=(info!=null&&info.hasNativeText)?info.text:h2xLoadOcrText(page);
+		if(value==null||value.trim().isEmpty()){new AlertDialog.Builder(this).setTitle("Nhận dạng Text").setMessage("Trang "+(page+1)+" không có lớp text. Chạy OCR trên thiết bị?").setPositiveButton("OCR",(d,w)->h2xOcrCurrentPage()).setNegativeButton("Đóng",null).show();return;}
+		h2xShowRecognizedText(page,value,(info!=null&&info.hasNativeText)?"Text PDF":"OCR H2X");
+	}
+	private void h2xShowRecognizedText(final int page,String value,String source){
+		final EditText text=new EditText(this);text.setText(value);text.setTextColor(Color.WHITE);text.setSelectAllOnFocus(false);text.setPadding(dp(16),dp(12),dp(16),dp(12));text.setMinLines(8);text.setMaxLines(18);text.setHorizontallyScrolling(false);
+		new AlertDialog.Builder(this).setTitle(source+" – Trang "+(page+1)).setView(text).setPositiveButton("Copy",(d,w)->{ClipboardManager cm=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(cm!=null)cm.setPrimaryClip(ClipData.newPlainText("H2X OCR",text.getText().toString()));h2xShortWarning("Đã copy text");}).setNeutralButton("Tìm từ này",(d,w)->h2xShowOcrSearchDialog()).setNegativeButton("Đóng",null).show();
+	}
+	private void h2xOcrCurrentPage(){h2xOcrSinglePage(h2xCurrentPage(),true,null);}
+	private void h2xOcrSinglePage(final int page,final boolean showResult,final Runnable done){
+		final AlertDialog progress=showResult?new AlertDialog.Builder(this).setTitle("OCR Việt + Anh").setMessage("Đang render trang "+(page+1)+"...").setCancelable(false).create():null;if(progress!=null)progress.show();
+		new Thread(()->{final Bitmap bm=core.h2xRenderPageForOcr(page,2200);runOnUiThread(()->{if(bm==null){if(progress!=null)progress.dismiss();h2xShortWarning("Không render được trang để OCR");if(done!=null)done.run();return;}if(progress!=null)progress.setMessage("Đang nhận dạng trang "+(page+1)+"...");h2xOcrEngine().recognize(bm,new H2XOcrEngine.Callback(){public void onSuccess(H2XOcrEngine.Result result){try{bm.recycle();}catch(Throwable ignored){}if(progress!=null)try{progress.dismiss();}catch(Throwable ignored){}h2xSaveOcrText(page,result.text);if(showResult){if(result.hasText())h2xShowRecognizedText(page,result.text,"OCR H2X");else h2xShortWarning("Không nhận dạng được text trên trang này");}if(done!=null)done.run();}public void onError(Throwable error){try{bm.recycle();}catch(Throwable ignored){}if(progress!=null)try{progress.dismiss();}catch(Throwable ignored){}Log.e(APP,"OCR failed",error);h2xShortWarning("OCR lỗi: "+(error==null?"unknown":error.getMessage()));if(done!=null)done.run();}});});}).start();
+	}
+	private void h2xShowOcrRangeDialog(){
+		LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(8),dp(18),0);final EditText from=new EditText(this),to=new EditText(this);from.setHint("Từ trang");to.setHint("Đến trang");from.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);to.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);from.setText(String.valueOf(h2xCurrentPage()+1));to.setText(String.valueOf(Math.min(core.countPages(),h2xCurrentPage()+5)));box.addView(from);box.addView(to);
+		new AlertDialog.Builder(this).setTitle("OCR nhiều trang – Việt + Anh").setView(box).setNegativeButton("Hủy",null).setPositiveButton("OCR",(d,w)->{int a=Math.max(0,h2xInt(from,1)-1),b=Math.min(core.countPages()-1,h2xInt(to,core.countPages())-1);if(a>b){h2xShortWarning("Page range không hợp lệ");return;}h2xRunOcrRange(a,b);}).show();
+	}
+	private void h2xRunOcrRange(final int from,final int to){
+		final AlertDialog progress=new AlertDialog.Builder(this).setTitle("OCR Việt + Anh").setMessage("Chuẩn bị...").setCancelable(false).create();progress.show();final int[] ok={0};h2xOcrRangeStep(from,to,ok,progress);
+	}
+	private void h2xOcrRangeStep(final int page,final int to,final int[] ok,final AlertDialog progress){
+		if(page>to){try{progress.dismiss();}catch(Throwable ignored){}h2xShortWarning("OCR xong "+ok[0]+" trang có text");return;}
+		progress.setMessage("Trang "+(page+1)+" / "+(to+1)+"...");
+		new Thread(()->{final Bitmap bm=core.h2xRenderPageForOcr(page,2000);runOnUiThread(()->{if(bm==null){h2xOcrRangeStep(page+1,to,ok,progress);return;}h2xOcrEngine().recognize(bm,new H2XOcrEngine.Callback(){public void onSuccess(H2XOcrEngine.Result result){try{bm.recycle();}catch(Throwable ignored){}h2xSaveOcrText(page,result.text);if(result.hasText())ok[0]++;h2xOcrRangeStep(page+1,to,ok,progress);}public void onError(Throwable error){try{bm.recycle();}catch(Throwable ignored){}Log.e(APP,"OCR range failed page "+page,error);h2xOcrRangeStep(page+1,to,ok,progress);}});});}).start();
+	}
+	private void h2xShowOcrSearchDialog(){final EditText q=new EditText(this);q.setHint("Nhập từ cần tìm trong OCR");q.setSingleLine(true);new AlertDialog.Builder(this).setTitle("Tìm trong OCR").setView(q).setNegativeButton("Hủy",null).setPositiveButton("Tìm",(d,w)->h2xFindInOcr(q.getText().toString())).show();}
+	private void h2xFindInOcr(String query){String q=query==null?"":query.trim().toLowerCase(Locale.ROOT);if(q.isEmpty())return;int start=Math.max(0,h2xCurrentPage());for(int n=0;n<core.countPages();n++){int p=(start+n)%core.countPages();String text=h2xLoadOcrText(p);if(text!=null&&text.toLowerCase(Locale.ROOT).contains(q)){mDocView.setDisplayedViewIndex(p);h2xShortWarning("OCR: tìm thấy ở trang "+(p+1));return;}}h2xShortWarning("Không tìm thấy trong OCR đã lưu");}
+	private void h2xScanDocumentForText(){
+		final int pages=core.h2xPageCount();if(pages<=0)return;final AlertDialog progress=new AlertDialog.Builder(this).setTitle("Kiểm tra Text").setMessage("Đang kiểm tra 1 / "+pages+"...").setCancelable(false).create();progress.show();
+		new Thread(()->{final ArrayList<Integer> scans=new ArrayList<>();int nativePages=0,ocrPages=0;for(int i=0;i<pages;i++){MuPDFCore.H2XTextRecognitionInfo info=core.h2xExtractPageText(i);if(info!=null&&info.hasNativeText)nativePages++;else if(!h2xLoadOcrText(i).trim().isEmpty())ocrPages++;else scans.add(i);final int n=i+1;runOnUiThread(()->{if(progress.isShowing())progress.setMessage("Đang kiểm tra "+n+" / "+pages+"...");});}final int nativeCount=nativePages,ocrCount=ocrPages;runOnUiThread(()->{try{progress.dismiss();}catch(Throwable ignored){}String msg="Text PDF: "+nativeCount+" trang\nOCR H2X: "+ocrCount+" trang\nChưa có text: "+scans.size()+" trang";new AlertDialog.Builder(DocumentActivity.this).setTitle("Kết quả nhận dạng").setMessage(msg).setPositiveButton(scans.isEmpty()?"OK":"OCR các trang thiếu",(d,w)->{if(!scans.isEmpty())h2xRunOcrMissing(scans,0);}).setNegativeButton(scans.isEmpty()?null:"Đóng",null).show();});}).start();
+	}
+	private void h2xRunOcrMissing(final ArrayList<Integer> pages,final int index){if(index>=pages.size()){h2xShortWarning("Đã OCR các trang thiếu text");return;}h2xOcrSinglePage(pages.get(index),false,()->h2xRunOcrMissing(pages,index+1));}
+
+	private void showFormManager(){
+		final ArrayList<MuPDFCore.H2XFormField> fields=core.h2xListFormFields(250);if(fields.isEmpty()){h2xShortWarning("PDF này không có biểu mẫu");return;}
+		android.widget.ScrollView sv=new android.widget.ScrollView(this);LinearLayout list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);list.setPadding(dp(12),dp(8),dp(12),dp(12));sv.addView(list);
+		TextView head=h2xFormLabel("Tìm thấy "+fields.size()+" trường biểu mẫu. Chạm vào trường để sửa. Thay đổi được lưu trong Undo/Redo.");head.setTextSize(12);head.setTextColor(Color.WHITE);list.addView(head);
+		for(MuPDFCore.H2XFormField f:fields){
+			LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(dp(10),dp(7),dp(10),dp(8));android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(Color.rgb(28,29,31));bg.setCornerRadius(dp(10));bg.setStroke(dp(1),Color.rgb(65,66,70));card.setBackground(bg);LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-1,-2);cp.setMargins(0,dp(5),0,dp(5));list.addView(card,cp);
+			TextView title=h2xFormLabel("Trang "+(f.page+1)+"  •  "+f.displayName()+"  •  "+h2xFormTypeLabel(f.type)+(f.readOnly?"  •  Chỉ đọc":""));title.setTextColor(Color.WHITE);title.setTextSize(12);card.addView(title);
+			if(f.type==PDFWidget.TYPE_TEXT){EditText e=new EditText(this);e.setText(f.value==null?"":f.value);e.setTextColor(Color.WHITE);e.setHintTextColor(Color.GRAY);e.setSingleLine(!f.multiline);if(f.password)e.setTransformationMethod(PasswordTransformationMethod.getInstance());e.setEnabled(!f.readOnly);card.addView(e,new LinearLayout.LayoutParams(-1,f.multiline?dp(76):dp(46)));if(!f.readOnly){TextView save=h2xFormLabel("✓  Lưu trường");save.setTextColor(Color.rgb(255,106,0));save.setTextSize(12);save.setGravity(android.view.Gravity.RIGHT);save.setPadding(dp(8),dp(7),dp(8),dp(7));card.addView(save);save.setOnClickListener(v->{if(core.h2xSetFormText(f.page,f.index,e.getText().toString())){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã cập nhật "+f.displayName());}else h2xShortWarning("Không thể cập nhật field");});}}
+			else if(f.type==PDFWidget.TYPE_CHECKBOX||f.type==PDFWidget.TYPE_RADIOBUTTON){TextView b=h2xFormLabel((f.value==null||f.value.isEmpty()?"○":"●")+"  "+(f.value==null?"":f.value));b.setTextSize(15);b.setTextColor(f.readOnly?Color.GRAY:Color.rgb(255,106,0));b.setPadding(dp(8),dp(9),dp(8),dp(9));card.addView(b);if(!f.readOnly)b.setOnClickListener(v->{if(core.h2xToggleFormButton(f.page,f.index)){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã cập nhật "+f.displayName());}else h2xShortWarning("Không thể thay đổi field");});}
+			else if(f.type==PDFWidget.TYPE_COMBOBOX||f.type==PDFWidget.TYPE_LISTBOX){TextView b=h2xFormLabel("▾  "+(f.value==null?"Chọn giá trị":f.value));b.setTextSize(14);b.setTextColor(f.readOnly?Color.GRAY:Color.WHITE);b.setPadding(dp(8),dp(9),dp(8),dp(9));card.addView(b);if(!f.readOnly)b.setOnClickListener(v->{String[] opts=f.options;if(opts==null||opts.length==0){h2xShortWarning("Field này không có danh sách lựa chọn");return;}new AlertDialog.Builder(this).setTitle(f.displayName()).setItems(opts,(d,which)->{if(core.h2xSetFormChoice(f.page,f.index,opts[which])){mDocView.h2xRefreshPreserveViewport();h2xShortWarning("Đã chọn "+opts[which]);}}).setNegativeButton("Hủy",null).show();});}
+			else if(f.type==PDFWidget.TYPE_SIGNATURE){TextView s=h2xFormLabel(h2xSignatureStatus(f));s.setTextSize(13);s.setTextColor(f.signed?Color.rgb(70,200,120):Color.rgb(255,170,70));card.addView(s);}
+			else{TextView val=h2xFormLabel(f.value==null?"":f.value);card.addView(val);}
+		}
+		new AlertDialog.Builder(this).setTitle("Biểu mẫu PDF").setView(sv).setNegativeButton("Đóng",null).setPositiveButton("Lưu",(d,w)->{saveCurrentWithoutExit();}).show();
+	}
 	private static class H2XSignaturePad extends View{
 		private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);private final Path path=new Path();private boolean empty=true;
 		H2XSignaturePad(Context c){super(c);paint.setColor(Color.BLACK);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(5f);paint.setStrokeCap(Paint.Cap.ROUND);paint.setStrokeJoin(Paint.Join.ROUND);setBackgroundColor(Color.WHITE);}

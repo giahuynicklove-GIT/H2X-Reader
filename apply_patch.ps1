@@ -15,4 +15,14 @@ if (Test-Path $AppLogo) {
 } elseif (-not (Test-Path $LibLogo)) {
     Write-Warning "h2x_reader_logo.png was not found. Copy your exact H2X logo to app\src\main\res\drawable\h2x_reader_logo.png and run this patch again."
 }
-Write-Host "H2X Reader v2.1 Advanced PDF Edit patch applied." -ForegroundColor Green
+$LibGradle = Join-Path $Target "lib\build.gradle"
+if (Test-Path $LibGradle) {
+    $gradleText = Get-Content $LibGradle -Raw
+    if ($gradleText -notmatch "h2x-ocr.gradle") {
+        Add-Content -Path $LibGradle -Value "`n// H2X Reader on-device OCR`napply from: 'h2x-ocr.gradle'`n"
+        Write-Host "Enabled H2X OCR Gradle dependency." -ForegroundColor Cyan
+    }
+} else {
+    Write-Warning "lib\build.gradle was not found. Add: apply from: 'h2x-ocr.gradle'"
+}
+Write-Host "H2X Reader v2.3.1 On-device OCR patch applied." -ForegroundColor Green

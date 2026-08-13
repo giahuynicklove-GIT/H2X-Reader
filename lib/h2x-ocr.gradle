@@ -1,0 +1,17 @@
+// H2X Reader v2.3.1 on-device OCR
+// Bundled model: works offline; adds roughly 4 MB for Latin OCR.
+repositories {
+    google()
+    mavenCentral()
+}
+
+android {
+    defaultConfig {
+        // ML Kit Text Recognition v2 requires Android API 23+.
+        minSdkVersion 23
+    }
+}
+
+dependencies {
+    implementation 'com.google.mlkit:text-recognition:16.0.1'
+}

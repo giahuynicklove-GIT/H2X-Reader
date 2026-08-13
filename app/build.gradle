@@ -14,7 +14,7 @@ android {
 	namespace 'com.artifex.mupdf.viewer.app'
 	compileSdkVersion 33
 	defaultConfig {
-		minSdkVersion 21
+		minSdkVersion 23
 		targetSdkVersion 35
 		versionName '1.28.0a'
 		versionCode 220
