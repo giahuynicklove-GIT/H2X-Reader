@@ -1339,34 +1339,67 @@ public class ReaderView
 				Math.min(Math.max(0,bounds.top),bounds.bottom));
 	}
 
+	// Anti ping-pong guard state (see h2xClampContinuousEdges).
+	private int  mH2XLastClampDy = 0;
+	private long mH2XLastClampAt = 0;
+
 	private void h2xClampContinuousEdges(){
 		if (!h2xIsContinuousVertical() || mUserInteracting || !mScroller.isFinished()) return;
 		View v = mChildViews.get(mCurrent);
 		if (v == null || mAdapter == null || mAdapter.getCount() == 0) return;
 
 		int dy = 0;
-		// First page: prevent dragging the document downward into empty black space.
-		// If the first page is shorter than the viewport, its resting position is centered.
-		if (mCurrent == 0) {
-			int maxTop = v.getMeasuredHeight() < getHeight()
-					? (getHeight() - v.getMeasuredHeight()) / 2 : 0;
-			if (v.getTop() > maxTop) dy = maxTop - v.getTop();
-		}
+		int lastIndex = mAdapter.getCount() - 1;
+		View firstPage = mChildViews.get(0);
+		View lastPage = mChildViews.get(lastIndex);
 
-		// Last page: use the ACTUAL final child whenever it is loaded. The
-		// current-page index can still be the previous page while the last page
-		// is already visible, so checking only mCurrent allowed a black tail.
-		if(dy==0){
-			int lastIndex=mAdapter.getCount()-1;
-			View last=mChildViews.get(lastIndex);
-			if(last!=null&&last.getBottom()<getHeight())dy=getHeight()-last.getBottom();
+		// H2X fix (jitter on 1-page PDFs): when the WHOLE strip of pages is shorter
+		// than the viewport (a single short page, or a few very short pages) the
+		// "first page rests centered" rule and the "last page touches the bottom"
+		// rule contradict each other, and the page used to be pushed back and forth
+		// forever. In that case only ONE rule applies: centre the whole strip.
+		boolean stripFitsViewport = firstPage != null && lastPage != null
+				&& (lastPage.getBottom() - firstPage.getTop()) <= getHeight();
+
+		if (stripFitsViewport) {
+			int stripHeight = lastPage.getBottom() - firstPage.getTop();
+			int targetTop = (getHeight() - stripHeight) / 2;
+			dy = targetTop - firstPage.getTop();
+		} else {
+			// First page: prevent dragging the document downward into empty black space.
+			// If the first page is shorter than the viewport, its resting position is centered.
+			if (mCurrent == 0) {
+				int maxTop = v.getMeasuredHeight() < getHeight()
+						? (getHeight() - v.getMeasuredHeight()) / 2 : 0;
+				if (v.getTop() > maxTop) dy = maxTop - v.getTop();
+			}
+
+			// Last page: use the ACTUAL final child whenever it is loaded. The
+			// current-page index can still be the previous page while the last page
+			// is already visible, so checking only mCurrent allowed a black tail.
+			if (dy == 0 && lastPage != null && lastPage.getBottom() < getHeight())
+				dy = getHeight() - lastPage.getBottom();
 		}
 
 		// Apply only a real edge correction. No page-to-page snapping.
 		if (Math.abs(dy) > 2) {
+			// Safety net: if this correction exactly undoes the one we applied a
+			// moment ago, two rules are fighting. Stop instead of looping forever.
+			long now = android.os.SystemClock.uptimeMillis();
+			boolean pingPong = mH2XLastClampDy != 0
+					&& Math.abs(dy + mH2XLastClampDy) <= 2
+					&& now - mH2XLastClampAt < 600;
+			if (pingPong) {
+				mH2XLastClampDy = 0;
+				return;
+			}
+			mH2XLastClampDy = dy;
+			mH2XLastClampAt = now;
 			mScrollerLastX = mScrollerLastY = 0;
 			mScroller.startScroll(0, 0, 0, dy, 140);
 			mStepper.prod();
+		} else {
+			mH2XLastClampDy = 0;
 		}
 	}
 
