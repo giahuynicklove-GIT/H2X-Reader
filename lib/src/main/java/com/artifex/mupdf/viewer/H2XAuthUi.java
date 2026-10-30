@@ -21,7 +21,7 @@ import java.util.Locale;
  * Dialogs for the GHM login. Reading stays free; anything "advanced" goes through
  * {@link #requireAdvanced(Activity, Runnable)}.
  */
-final class H2XAuthUi {
+public final class H2XAuthUi {
 	private static final int ORANGE = Color.rgb(255, 106, 0);
 	private static final int PANEL = Color.rgb(35, 35, 37);
 
@@ -33,11 +33,11 @@ final class H2XAuthUi {
 			onAllowed.run();
 			return;
 		}
-		showLogin(activity, onAllowed, "Chức năng nâng cao (chú thích, chỉnh sửa, OCR, tách trang...) cần tài khoản GHM đã được cấp quyền H2X Reader.");
+		showLogin(activity, onAllowed, "Đây là chức năng của bản nâng cao (chú thích, chỉnh sửa, OCR, tách trang...). Hãy đăng nhập bằng tài khoản GHM đã được cấp quyền H2X Reader.");
 	}
 
 	/** The "Tài khoản GHM" menu entry. */
-	static void showAccount(final Activity activity) {
+	public static void showAccount(final Activity activity) {
 		final H2XAccess access = H2XAccess.get(activity);
 		if (!access.hasValidPass()) {
 			showLogin(activity, null, "Đăng nhập để dùng các chức năng nâng cao. Đọc PDF vẫn miễn phí, không cần đăng nhập.");

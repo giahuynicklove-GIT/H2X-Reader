@@ -147,9 +147,11 @@ public class LibraryActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add("Mở PDF");
         menu.getMenu().add("Xóa danh sách gần đây");
+        menu.getMenu().add("Tài khoản GHM");
         menu.getMenu().add("Giới thiệu H2X Reader");
         menu.setOnMenuItemClickListener(item -> {
             String title = item.getTitle().toString();
+            if ("Tài khoản GHM".equals(title)) { com.artifex.mupdf.viewer.H2XAuthUi.showAccount(this); return true; }
             if ("Mở PDF".equals(title)) { pickDocument(); return true; }
             if ("Xóa danh sách gần đây".equals(title)) { confirmClearRecents(); return true; }
             if ("Giới thiệu H2X Reader".equals(title)) {
@@ -246,7 +248,9 @@ public class LibraryActivity extends Activity {
     private void showSettings() {
         new AlertDialog.Builder(this)
                 .setTitle("Cài đặt")
-                .setItems(new String[]{"Giao diện: Tối", "Engine: MuPDF", "Phiên bản: H2X Reader v0.3"}, null)
+                .setItems(new String[]{"Tài khoản GHM", "Giao diện: Tối", "Engine: MuPDF", "Phiên bản: H2X Reader v0.3"}, (d, which) -> {
+                    if (which == 0) com.artifex.mupdf.viewer.H2XAuthUi.showAccount(this);
+                })
                 .setPositiveButton("Đóng", null)
                 .show();
     }

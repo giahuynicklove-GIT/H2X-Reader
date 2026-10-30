@@ -452,6 +452,7 @@ public class DocumentActivity extends Activity
 
 			@Override
 			protected void onTapMainDocArea() {
+				if (mPresentationMode) return; // Presentation: no toolbars; only Back leaves it.
 				if (!mButtonsVisible) {
 					showButtons();
 				} else if (mH2XAnnotationMode == ReaderView.H2XAnnotationMode.NONE && mH2XEditMode == ReaderView.H2XEditMode.NONE) {
@@ -463,6 +464,7 @@ public class DocumentActivity extends Activity
 			protected void onDocMotion() {
 				// Keep navigation/edit controls visible while scrolling or pinch-zooming.
 				// Losing the top bar here made users unable to return/finish annotation mode.
+				if (mPresentationMode) return; // swiping slides must never pop the UI back
 				if (!mButtonsVisible) showButtons();
 			}
 
@@ -1852,7 +1854,6 @@ public class DocumentActivity extends Activity
 				View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
 				View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
 				View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
-		Toast.makeText(this, "Presentation mode • chạm để thoát", Toast.LENGTH_SHORT).show();
 	}
 
 	private void exitPresentationMode() {
@@ -2082,6 +2083,7 @@ public class DocumentActivity extends Activity
 
 	@Override
 	public boolean onSearchRequested() {
+		if (mPresentationMode) return true;
 		if (mButtonsVisible && mTopBarMode == TopBarMode.Search) {
 			hideButtons();
 		} else {
@@ -2093,6 +2095,7 @@ public class DocumentActivity extends Activity
 
 	@Override
 	public boolean onPrepareOptionsMenu(Menu menu) {
+		if (mPresentationMode) return super.onPrepareOptionsMenu(menu);
 		if (mButtonsVisible && mTopBarMode != TopBarMode.Search) {
 			hideButtons();
 		} else {
