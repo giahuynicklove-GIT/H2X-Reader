@@ -133,7 +133,9 @@ public class LibraryActivity extends Activity {
 
         // Typography: one family (Montserrat). Headline = Light, capitals, wide tracking.
         H2XFonts.apply(findViewById(android.R.id.content));
-        H2XFonts.headline(homeTitle, 0.12f);
+        homeTitle.setText("H2X Reader");
+        homeTitle.setTypeface(H2XFonts.semiBold(this));
+        homeTitle.setLetterSpacing(0.04f);
 
         searchField.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -391,7 +393,6 @@ public class LibraryActivity extends Activity {
         styleChip(chipAll, library);
         styleChip(chipRecent, recent);
         styleChip(chipFavorites, favorites);
-        if (homeTitle != null) homeTitle.setText(library ? "Thư viện" : recent ? "Gần đây" : "Yêu thích");
     }
 
     private void styleChip(TextView chip, boolean selected) {
