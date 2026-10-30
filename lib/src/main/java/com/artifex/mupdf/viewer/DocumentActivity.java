@@ -624,8 +624,8 @@ public class DocumentActivity extends Activity
 			else requestDocumentExit();
 		} });
 		if (mBookmarkButton != null) mBookmarkButton.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { toggleBookmark(); } });
-		if (mAnnotationAction != null) mAnnotationAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { enterAnnotationToolbar(); } });
-		if (mEditAction != null) mEditAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { enterEditToolbar(); } });
+		if (mAnnotationAction != null) mAnnotationAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { H2XAuthUi.requireAdvanced(DocumentActivity.this, () -> enterAnnotationToolbar()); } });
+		if (mEditAction != null) mEditAction.setOnClickListener(new View.OnClickListener() { public void onClick(View v) { H2XAuthUi.requireAdvanced(DocumentActivity.this, () -> enterEditToolbar()); } });
 		View.OnClickListener moreListener = new View.OnClickListener() { public void onClick(View v) { showH2XMoreMenu(v); } };
 		if (mMoreButton != null) mMoreButton.setOnClickListener(moreListener);
 		if (mMoreAction != null) mMoreAction.setOnClickListener(moreListener);
@@ -1370,7 +1370,10 @@ public class DocumentActivity extends Activity
 
 	private void showPageManager(){
 		int p=h2xCurrentPage();String[] items={"Thumbnails","Xoay 90°","Crop trang","Nhân bản trang","Di chuyển trang...","Chèn trang trắng sau trang này","Xóa trang","Trích xuất / Chia tách...","Gộp PDF vào cuối"};
-		new AlertDialog.Builder(this).setTitle("Trang "+(p+1)+" / "+core.countPages()).setItems(items,(d,w)->{if(w==0)showThumbnailNavigator();else if(w==1){if(core.h2xRotatePage(p,90))mDocView.h2xRefreshPreserveViewport();}else if(w==2)showCropDialog(p);else if(w==3){if(core.h2xDuplicatePage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==4)showMovePageDialog(p);else if(w==5){if(core.h2xInsertBlankPage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==6)confirmDeletePage(p);else if(w==7)showExportRangeDialog();else startMergePdfPicker();}).setNegativeButton("Đóng",null).show();
+		new AlertDialog.Builder(this).setTitle("Trang "+(p+1)+" / "+core.countPages()).setItems(items,(d,w)->{if(w==0){showThumbnailNavigator();return;}H2XAuthUi.requireAdvanced(this,()->showPageManagerAction(p,w));}).setNegativeButton("Đóng",null).show();
+	}
+	private void showPageManagerAction(final int p,final int w){
+		{if(w==1){if(core.h2xRotatePage(p,90))mDocView.h2xRefreshPreserveViewport();}else if(w==2)showCropDialog(p);else if(w==3){if(core.h2xDuplicatePage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==4)showMovePageDialog(p);else if(w==5){if(core.h2xInsertBlankPage(p))h2xReloadAfterPageTreeChange(p+1);}else if(w==6)confirmDeletePage(p);else if(w==7)showExportRangeDialog();else startMergePdfPicker();}
 	}
 	private void showMovePageDialog(final int page){final EditText e=h2xField("Chuyển tới vị trí trang",String.valueOf(page+1),true);new AlertDialog.Builder(this).setTitle("Di chuyển trang "+(page+1)).setView(e).setNegativeButton("Hủy",null).setPositiveButton("Di chuyển",(d,w)->{int to=h2xInt(e,page+1)-1;if(to<0||to>=core.countPages()){h2xShortWarning("Vị trí trang không hợp lệ");return;}if(core.h2xMovePage(page,to))h2xReloadAfterPageTreeChange(to);}).show();}
 	private void confirmDeletePage(final int page){new AlertDialog.Builder(this).setTitle("Xóa trang "+(page+1)+"?").setMessage("Thao tác có thể Undo trước khi lưu.").setNegativeButton("Hủy",null).setPositiveButton("Xóa",(d,w)->{if(core.h2xDeletePage(page))h2xReloadAfterPageTreeChange(Math.min(page,core.countPages()-1));else h2xShortWarning("Không thể xóa trang cuối cùng");}).show();}
@@ -1629,6 +1632,7 @@ public class DocumentActivity extends Activity
 		menu.getMenu().add("Presentation mode");
 		menu.getMenu().add("Chia sẻ PDF");
 		menu.getMenu().add("Mở bằng ứng dụng khác");
+		menu.getMenu().add("Tài khoản GHM");
 		menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
 			public boolean onMenuItemClick(MenuItem item) {
 				String title = item.getTitle().toString();
@@ -1660,6 +1664,7 @@ public class DocumentActivity extends Activity
 				if ("Presentation mode".equals(title)) { enterPresentationMode(); return true; }
 				if ("Chia sẻ PDF".equals(title)) { shareCurrentDocument(); return true; }
 				if ("Mở bằng ứng dụng khác".equals(title)) { openCurrentDocumentExternally(); return true; }
+				if ("Tài khoản GHM".equals(title)) { H2XAuthUi.showAccount(DocumentActivity.this); return true; }
 				return false;
 			}
 		});
@@ -2100,6 +2105,7 @@ public class DocumentActivity extends Activity
 	@Override
 	protected void onStart() {
 		super.onStart();
+		H2XAccess.get(this).silentRefreshIfStale();
 	}
 
 	@Override
