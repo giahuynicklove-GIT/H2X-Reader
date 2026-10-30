@@ -2,14 +2,15 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="176dp"
-    android:background="@drawable/item_pressed"
+    android:background="@drawable/card_bg"
     android:orientation="vertical"
     android:padding="12dp">
 
     <FrameLayout
+        android:id="@+id/docThumbBox"
         android:layout_width="match_parent"
         android:layout_height="88dp"
-        android:background="@drawable/pdf_badge">
+        android:background="@drawable/thumb_bg">
         <ImageView
             android:id="@+id/docPreview"
             android:layout_width="match_parent"
@@ -23,8 +24,8 @@
             android:layout_height="match_parent"
             android:gravity="center"
             android:text="PDF"
-            android:textColor="@android:color/white"
-            android:textSize="18sp"
+            android:textColor="#8A8782"
+            android:textSize="16sp"
             android:textStyle="bold"/>
         <TextView
             android:id="@+id/docFavorite"

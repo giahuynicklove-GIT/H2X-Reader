@@ -8,6 +8,7 @@ import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Bitmap;
+import android.graphics.PorterDuff;
 import android.graphics.pdf.PdfRenderer;
 import android.net.Uri;
 import android.os.Bundle;
@@ -21,6 +22,7 @@ import android.view.ViewGroup;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.GridView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.util.LruCache;
 import android.widget.ListView;
@@ -29,9 +31,12 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.artifex.mupdf.viewer.DocumentActivity;
+import com.artifex.mupdf.viewer.H2XAuthUi;
+import com.artifex.mupdf.viewer.H2XFonts;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashSet;
@@ -47,6 +52,8 @@ public class LibraryActivity extends Activity {
     private static final int ACCENT = Color.rgb(255, 106, 0);
     private static final int MUTED = Color.rgb(155, 157, 163);
     private static final int TEXT = Color.rgb(245, 245, 245);
+    private static final int ACCENT_TEXT = Color.rgb(255, 138, 61);
+    private static final int CHIP_TEXT = Color.rgb(201, 203, 208);
 
     private final ArrayList<RecentDocument> allDocuments = new ArrayList<>();
     private final ArrayList<RecentDocument> visibleDocuments = new ArrayList<>();
@@ -55,9 +62,12 @@ public class LibraryActivity extends Activity {
     private GridView documentGrid;
     private View emptyState;
     private EditText searchField;
-    private TextView emptyTitle, emptySubtitle, sortLabel, viewToggle;
-    private ImageView navLibraryIcon, navRecentIcon, navFavoritesIcon, navSettingsIcon;
-    private TextView navLibraryText, navRecentText, navFavoritesText, navSettingsText;
+    private TextView emptyTitle, emptySubtitle, homeTitle, homeCount, avatarButton;
+    private TextView chipAll, chipRecent, chipFavorites;
+    private ImageButton sortButton, viewToggle;
+    private ImageView navLibraryIcon, navRecentIcon, navFavoritesIcon, navAccountIcon;
+    private TextView navLibraryText, navRecentText, navFavoritesText, navAccountText;
+    private View navLibraryPill, navRecentPill, navFavoritesPill, navAccountPill;
     private String filter = "all";
     private String sortMode = "recent";
     private boolean gridMode = false;
@@ -83,12 +93,22 @@ public class LibraryActivity extends Activity {
         navLibraryIcon = findViewById(R.id.navLibraryIcon);
         navRecentIcon = findViewById(R.id.navRecentIcon);
         navFavoritesIcon = findViewById(R.id.navFavoritesIcon);
-        navSettingsIcon = findViewById(R.id.navSettingsIcon);
+        navAccountIcon = findViewById(R.id.navAccountIcon);
         navLibraryText = findViewById(R.id.navLibraryText);
         navRecentText = findViewById(R.id.navRecentText);
         navFavoritesText = findViewById(R.id.navFavoritesText);
-        navSettingsText = findViewById(R.id.navSettingsText);
-        sortLabel = findViewById(R.id.sortLabel);
+        navAccountText = findViewById(R.id.navAccountText);
+        navLibraryPill = findViewById(R.id.navLibraryPill);
+        navRecentPill = findViewById(R.id.navRecentPill);
+        navFavoritesPill = findViewById(R.id.navFavoritesPill);
+        navAccountPill = findViewById(R.id.navAccountPill);
+        homeTitle = findViewById(R.id.homeTitle);
+        homeCount = findViewById(R.id.homeCount);
+        avatarButton = findViewById(R.id.avatarButton);
+        chipAll = findViewById(R.id.chipAll);
+        chipRecent = findViewById(R.id.chipRecent);
+        chipFavorites = findViewById(R.id.chipFavorites);
+        sortButton = findViewById(R.id.sortButton);
         viewToggle = findViewById(R.id.viewToggle);
 
         adapter = new DocumentAdapter(this, visibleDocuments);
@@ -97,15 +117,23 @@ public class LibraryActivity extends Activity {
         documentList.setItemsCanFocus(false);
 
         findViewById(R.id.openButton).setOnClickListener(v -> pickDocument());
-        findViewById(R.id.menuButton).setOnClickListener(this::showMainMenu);
+        findViewById(R.id.h2xLogoBadge).setOnClickListener(this::showMainMenu);
+        avatarButton.setOnClickListener(v -> H2XAuthUi.showAccount(this));
+        chipAll.setOnClickListener(v -> setFilter("all"));
+        chipRecent.setOnClickListener(v -> setFilter("recent"));
+        chipFavorites.setOnClickListener(v -> setFilter("favorites"));
         findViewById(R.id.searchButtonHome).setOnClickListener(v -> toggleSearch());
-        sortLabel.setOnClickListener(this::showSortMenu);
+        sortButton.setOnClickListener(this::showSortMenu);
         viewToggle.setOnClickListener(v -> toggleViewMode());
 
         findViewById(R.id.navLibrary).setOnClickListener(v -> setFilter("all"));
         findViewById(R.id.navRecent).setOnClickListener(v -> setFilter("recent"));
         findViewById(R.id.navFavorites).setOnClickListener(v -> setFilter("favorites"));
-        findViewById(R.id.navSettings).setOnClickListener(v -> showSettings());
+        findViewById(R.id.navAccount).setOnClickListener(v -> H2XAuthUi.showAccount(this));
+
+        // Typography: one family (Montserrat). Headline = Light, capitals, wide tracking.
+        H2XFonts.apply(findViewById(android.R.id.content));
+        H2XFonts.headline(homeTitle, 0.12f);
 
         searchField.addTextChangedListener(new TextWatcher() {
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -113,14 +141,18 @@ public class LibraryActivity extends Activity {
             public void afterTextChanged(Editable s) {}
         });
 
-        documentList.setOnItemClickListener((parent, view, position, id) -> openDocument(visibleDocuments.get(position)));
+        documentList.setOnItemClickListener((parent, view, position, id) -> { RecentDocument d = adapter.docAt(position); if (d != null) openDocument(d); });
         documentList.setOnItemLongClickListener((parent, view, position, id) -> {
-            showDocumentMenu(view, visibleDocuments.get(position));
+            RecentDocument d = adapter.docAt(position);
+            if (d == null) return false;
+            showDocumentMenu(view, d);
             return true;
         });
-        documentGrid.setOnItemClickListener((parent, view, position, id) -> openDocument(visibleDocuments.get(position)));
+        documentGrid.setOnItemClickListener((parent, view, position, id) -> { RecentDocument d = adapter.docAt(position); if (d != null) openDocument(d); });
         documentGrid.setOnItemLongClickListener((parent, view, position, id) -> {
-            showDocumentMenu(view, visibleDocuments.get(position));
+            RecentDocument d = adapter.docAt(position);
+            if (d == null) return false;
+            showDocumentMenu(view, d);
             return true;
         });
 
@@ -148,10 +180,12 @@ public class LibraryActivity extends Activity {
         menu.getMenu().add("Mở PDF");
         menu.getMenu().add("Xóa danh sách gần đây");
         menu.getMenu().add("Tài khoản GHM");
+        menu.getMenu().add("Cài đặt");
         menu.getMenu().add("Giới thiệu H2X Reader");
         menu.setOnMenuItemClickListener(item -> {
             String title = item.getTitle().toString();
-            if ("Tài khoản GHM".equals(title)) { com.artifex.mupdf.viewer.H2XAuthUi.showAccount(this); return true; }
+            if ("Tài khoản GHM".equals(title)) { H2XAuthUi.showAccount(this); return true; }
+            if ("Cài đặt".equals(title)) { showSettings(); return true; }
             if ("Mở PDF".equals(title)) { pickDocument(); return true; }
             if ("Xóa danh sách gần đây".equals(title)) { confirmClearRecents(); return true; }
             if ("Giới thiệu H2X Reader".equals(title)) {
@@ -208,17 +242,15 @@ public class LibraryActivity extends Activity {
     }
 
     private void updateSortLabel() {
-        if (sortLabel == null) return;
-        if ("name".equals(sortMode)) sortLabel.setText("Sắp xếp: Tên A → Z");
-        else if ("size".equals(sortMode)) sortLabel.setText("Sắp xếp: Dung lượng");
-        else sortLabel.setText("Sắp xếp: Gần đây nhất");
+        // Sorting is shown by the list itself now; the old text line is gone.
     }
 
     private void toggleViewMode() {
         gridMode = !gridMode;
         documentList.setVisibility(gridMode ? View.GONE : View.VISIBLE);
         documentGrid.setVisibility(gridMode ? View.VISIBLE : View.GONE);
-        viewToggle.setText(gridMode ? "☰" : "☷");
+        viewToggle.setImageResource(gridMode ? R.drawable.ic_list_h2x : R.drawable.ic_grid_h2x);
+        adapter.rebuildRows();
         adapter.notifyDataSetChanged();
     }
 
@@ -249,7 +281,7 @@ public class LibraryActivity extends Activity {
         new AlertDialog.Builder(this)
                 .setTitle("Cài đặt")
                 .setItems(new String[]{"Tài khoản GHM", "Giao diện: Tối", "Engine: MuPDF", "Phiên bản: H2X Reader v0.3"}, (d, which) -> {
-                    if (which == 0) com.artifex.mupdf.viewer.H2XAuthUi.showAccount(this);
+                    if (which == 0) H2XAuthUi.showAccount(this);
                 })
                 .setPositiveButton("Đóng", null)
                 .show();
@@ -352,17 +384,29 @@ public class LibraryActivity extends Activity {
         boolean library = "all".equals(filter);
         boolean recent = "recent".equals(filter);
         boolean favorites = "favorites".equals(filter);
-        tintNav(navLibraryIcon, navLibraryText, library);
-        tintNav(navRecentIcon, navRecentText, recent);
-        tintNav(navFavoritesIcon, navFavoritesText, favorites);
-        tintNav(navSettingsIcon, navSettingsText, false);
+        tintNav(navLibraryPill, navLibraryIcon, navLibraryText, library);
+        tintNav(navRecentPill, navRecentIcon, navRecentText, recent);
+        tintNav(navFavoritesPill, navFavoritesIcon, navFavoritesText, favorites);
+        tintNav(navAccountPill, navAccountIcon, navAccountText, false);
+        styleChip(chipAll, library);
+        styleChip(chipRecent, recent);
+        styleChip(chipFavorites, favorites);
+        if (homeTitle != null) homeTitle.setText(library ? "Thư viện" : recent ? "Gần đây" : "Yêu thích");
     }
 
-    private void tintNav(ImageView icon, TextView label, boolean selected) {
-        int color = selected ? ACCENT : MUTED;
-        icon.clearColorFilter();
-        icon.setAlpha(selected ? 1f : 0.72f);
+    private void styleChip(TextView chip, boolean selected) {
+        chip.setBackgroundResource(selected ? R.drawable.chip_on : R.drawable.chip_off);
+        chip.setTextColor(selected ? ACCENT_TEXT : CHIP_TEXT);
+        chip.setTypeface(selected ? H2XFonts.medium(this) : H2XFonts.regular(this));
+    }
+
+    private void tintNav(View pill, ImageView icon, TextView label, boolean selected) {
+        int color = selected ? ACCENT_TEXT : MUTED;
+        icon.setColorFilter(color, PorterDuff.Mode.SRC_IN);
+        icon.setAlpha(1f);
+        pill.setBackgroundResource(selected ? R.drawable.nav_pill : 0);
         label.setTextColor(color);
+        label.setTypeface(selected ? H2XFonts.semiBold(this) : H2XFonts.regular(this));
     }
 
     private void loadRecents() {
@@ -394,7 +438,11 @@ public class LibraryActivity extends Activity {
         } else {
             Collections.sort(visibleDocuments, (a, b) -> Long.compare(b.lastOpened, a.lastOpened));
         }
-        if (adapter != null) adapter.notifyDataSetChanged();
+        if (adapter != null) {
+            adapter.rebuildRows();
+            adapter.notifyDataSetChanged();
+        }
+        if (homeCount != null) homeCount.setText(visibleDocuments.size() + " tài liệu");
         boolean empty = visibleDocuments.isEmpty();
         if (emptyState != null) emptyState.setVisibility(empty ? View.VISIBLE : View.GONE);
         if (empty) updateEmptyCopy();
@@ -409,7 +457,7 @@ public class LibraryActivity extends Activity {
             emptySubtitle.setText("Mở một file PDF để bắt đầu.");
         } else {
             emptyTitle.setText("Thư viện đang trống");
-            emptySubtitle.setText("Nhấn + để mở một file PDF.");
+            emptySubtitle.setText("Nhấn “Mở PDF” để thêm tài liệu.");
         }
     }
 
@@ -472,34 +520,88 @@ public class LibraryActivity extends Activity {
     private class DocumentAdapter extends BaseAdapter {
         private final LayoutInflater inflater;
         private final ArrayList<RecentDocument> data;
-        DocumentAdapter(Context c, ArrayList<RecentDocument> data) { inflater=LayoutInflater.from(c); this.data=data; }
-        public int getCount(){ return data.size(); }
-        public RecentDocument getItem(int p){ return data.get(p); }
+        // Rows are either a RecentDocument or a String (a date heading such as "HÔM NAY").
+        private final ArrayList<Object> rows = new ArrayList<>();
+        DocumentAdapter(Context c, ArrayList<RecentDocument> data) { inflater=LayoutInflater.from(c); this.data=data; rebuildRows(); }
+
+        void rebuildRows() {
+            rows.clear();
+            boolean grouped = !gridMode && "recent".equals(sortMode);
+            String last = null;
+            for (RecentDocument d : data) {
+                if (grouped) {
+                    String label = dayLabel(d.lastOpened);
+                    if (!label.equals(last)) { rows.add(label); last = label; }
+                }
+                rows.add(d);
+            }
+        }
+
+        RecentDocument docAt(int position) {
+            if (position < 0 || position >= rows.size()) return null;
+            Object o = rows.get(position);
+            return o instanceof RecentDocument ? (RecentDocument) o : null;
+        }
+
+        public int getCount(){ return rows.size(); }
+        public Object getItem(int p){ return rows.get(p); }
         public long getItemId(int p){ return p; }
+        @Override public boolean areAllItemsEnabled() { return false; }
+        @Override public boolean isEnabled(int position) { return docAt(position) != null; }
 
         public View getView(int position, View convertView, ViewGroup parent) {
+            Object item = rows.get(position);
+            if (item instanceof String) {
+                TextView header = (TextView) inflater.inflate(R.layout.item_section_header, parent, false);
+                header.setText((String) item);
+                H2XFonts.apply(header);
+                return header;
+            }
             // The same adapter is attached to both ListView and GridView. Always inflate the
             // correct row type so a recycled grid row can never become a broken list row.
             View v = inflater.inflate(gridMode ? R.layout.item_grid_document : R.layout.item_recent_document, parent, false);
             TextView title=v.findViewById(R.id.docTitle), meta=v.findViewById(R.id.docMeta), star=v.findViewById(R.id.docFavorite);
-            RecentDocument d=getItem(position);
+            RecentDocument d=(RecentDocument) item;
             title.setText(d.name);
-            String when = new SimpleDateFormat("dd/MM/yyyy  HH:mm", Locale.getDefault()).format(new Date(d.lastOpened));
             String sizeText = d.size > 0 ? formatSize(d.size) + "  •  " : "";
-            meta.setText("PDF  •  " + sizeText + when);
+            meta.setText((gridMode ? "PDF  •  " : "") + sizeText + whenLabel(d.lastOpened));
             star.setText(d.favorite ? "★" : "☆");
             star.setTextColor(d.favorite ? ACCENT : MUTED);
             star.setFocusable(false);
             star.setOnClickListener(x -> toggleFavorite(d));
+            H2XFonts.apply(v);
+            View box = v.findViewById(R.id.docThumbBox);
+            if (box != null) box.setClipToOutline(true);
 
             // Explicit row click fixes ListView rows that previously lost clicks to the
             // favorite child view. Grid and List now use the exact same open path.
             v.setOnClickListener(x -> openDocument(d));
             v.setOnLongClickListener(x -> { showDocumentMenu(v, d); return true; });
 
-            if (gridMode) bindThumbnail(v, d);
+            bindThumbnail(v, d);
             return v;
         }
+    }
+
+    private static boolean sameDay(Calendar a, Calendar b) {
+        return a.get(Calendar.YEAR) == b.get(Calendar.YEAR) && a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR);
+    }
+
+    private String dayLabel(long millis) {
+        Calendar now = Calendar.getInstance();
+        Calendar then = Calendar.getInstance();
+        then.setTimeInMillis(millis);
+        if (sameDay(now, then)) return "HÔM NAY";
+        now.add(Calendar.DAY_OF_YEAR, -1);
+        if (sameDay(now, then)) return "HÔM QUA";
+        return "CŨ HƠN";
+    }
+
+    private String whenLabel(long millis) {
+        String label = dayLabel(millis);
+        if ("CŨ HƠN".equals(label)) return new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()).format(new Date(millis));
+        String time = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(millis));
+        return "HÔM NAY".equals(label) ? time : "Hôm qua " + time;
     }
 
     private void bindThumbnail(View row, RecentDocument doc) {

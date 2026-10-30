@@ -9,104 +9,176 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:paddingTop="18dp"
-        android:paddingBottom="74dp">
+        android:paddingTop="24dp"
+        android:paddingBottom="76dp">
 
+        <!-- Header: logo (opens the menu) / title / search / account -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="70dp"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:paddingLeft="12dp"
-            android:paddingRight="12dp">
-
-            <ImageButton
-                android:id="@+id/menuButton"
-                android:layout_width="42dp"
-                android:layout_height="42dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="Menu"
-                android:padding="9dp"
-                android:src="@drawable/ic_menu_h2x"/>
+            android:orientation="horizontal"
+            android:paddingLeft="20dp"
+            android:paddingRight="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="10dp">
 
             <ImageView
                 android:id="@+id/h2xLogoBadge"
-                android:layout_width="54dp"
-                android:layout_height="54dp"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@drawable/logo_frame"
+                android:contentDescription="Menu H2X"
                 android:padding="3dp"
                 android:scaleType="centerInside"
-                android:contentDescription="H2X"
                 android:src="@drawable/h2x_reader_logo"/>
 
-            <TextView
+            <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
+                android:layout_marginLeft="12dp"
                 android:layout_weight="1"
-                android:layout_marginLeft="10dp"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:text="H2X Reader"
-                android:textColor="@color/h2x_text"
-                android:textSize="19sp"
-                android:textStyle="bold"/>
+                android:orientation="vertical">
+                <TextView
+                    android:id="@+id/homeTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:text="Thư viện"
+                    android:textColor="@color/h2x_text"
+                    android:textSize="20sp"/>
+                <TextView
+                    android:id="@+id/homeCount"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="1dp"
+                    android:maxLines="1"
+                    android:textColor="@color/h2x_muted"
+                    android:textSize="12sp"/>
+            </LinearLayout>
 
             <ImageButton
                 android:id="@+id/searchButtonHome"
                 android:layout_width="44dp"
                 android:layout_height="44dp"
-                android:background="@android:color/transparent"
-                android:contentDescription="Search"
-                android:padding="8dp"
+                android:background="@drawable/circle_btn"
+                android:contentDescription="Tìm kiếm"
+                android:padding="11dp"
+                android:scaleType="fitCenter"
                 android:src="@drawable/ic_search_h2x"/>
+
+            <TextView
+                android:id="@+id/avatarButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/avatar_btn"
+                android:contentDescription="Tài khoản"
+                android:gravity="center"
+                android:maxLines="1"
+                android:text="H2X"
+                android:textColor="@color/h2x_accent_text"
+                android:textSize="12sp"
+                android:textStyle="bold"/>
         </LinearLayout>
 
         <EditText
             android:id="@+id/searchField"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="48dp"
             android:layout_marginLeft="16dp"
             android:layout_marginRight="16dp"
-            android:layout_marginBottom="10dp"
-            android:background="@drawable/home_search"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/search_field_bg"
             android:hint="Tìm tài liệu"
             android:imeOptions="actionSearch"
-            android:paddingLeft="14dp"
-            android:paddingRight="14dp"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
             android:singleLine="true"
             android:textColor="@color/h2x_text"
             android:textColorHint="@color/h2x_muted"
+            android:textSize="14sp"
             android:visibility="gone"/>
 
-
+        <!-- Filter chips + sort + view toggle -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="40dp"
+            android:layout_height="wrap_content"
             android:gravity="center_vertical"
-            android:paddingLeft="18dp"
-            android:paddingRight="18dp">
+            android:orientation="horizontal"
+            android:paddingLeft="20dp"
+            android:paddingRight="16dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="8dp">
+
             <TextView
-                android:id="@+id/sortLabel"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="Sắp xếp: Gần đây nhất"
+                android:id="@+id/chipAll"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:background="@drawable/chip_on"
                 android:clickable="true"
                 android:focusable="true"
-                android:textColor="@color/h2x_muted"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="Tất cả"
+                android:textColor="@color/h2x_accent_text"
                 android:textSize="13sp"/>
             <TextView
-                android:id="@+id/viewToggle"
-                android:layout_width="44dp"
-                android:layout_height="40dp"
-                android:gravity="center"
+                android:id="@+id/chipRecent"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/chip_off"
                 android:clickable="true"
                 android:focusable="true"
-                android:text="☷"
-                android:textColor="@color/h2x_muted"
-                android:textSize="20sp"/>
-        </LinearLayout>
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="Gần đây"
+                android:textColor="@color/h2x_text_soft"
+                android:textSize="13sp"/>
+            <TextView
+                android:id="@+id/chipFavorites"
+                android:layout_width="wrap_content"
+                android:layout_height="36dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/chip_off"
+                android:clickable="true"
+                android:focusable="true"
+                android:gravity="center"
+                android:maxLines="1"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:text="Yêu thích"
+                android:textColor="@color/h2x_text_soft"
+                android:textSize="13sp"/>
 
-        <View android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/h2x_divider"/>
+            <View android:layout_width="0dp" android:layout_height="1dp" android:layout_weight="1"/>
+
+            <ImageButton
+                android:id="@+id/sortButton"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:background="@drawable/circle_btn"
+                android:contentDescription="Sắp xếp"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_sort_h2x"/>
+            <ImageButton
+                android:id="@+id/viewToggle"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginLeft="8dp"
+                android:background="@drawable/circle_btn"
+                android:contentDescription="Đổi kiểu hiển thị"
+                android:padding="8dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_grid_h2x"/>
+        </LinearLayout>
 
         <FrameLayout
             android:layout_width="match_parent"
@@ -118,12 +190,13 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:divider="@color/h2x_divider"
-                android:dividerHeight="1dp"
-                android:listSelector="@drawable/item_pressed"
+                android:divider="@android:color/transparent"
+                android:dividerHeight="0dp"
+                android:listSelector="@android:color/transparent"
                 android:paddingLeft="12dp"
                 android:paddingRight="12dp"
-                android:paddingBottom="86dp"/>
+                android:paddingBottom="96dp"
+                android:scrollbars="none"/>
 
             <GridView
                 android:id="@+id/documentGrid"
@@ -133,11 +206,13 @@
                 android:columnWidth="150dp"
                 android:gravity="center"
                 android:horizontalSpacing="10dp"
+                android:listSelector="@android:color/transparent"
                 android:numColumns="2"
                 android:paddingLeft="14dp"
-                android:paddingTop="10dp"
+                android:paddingTop="6dp"
                 android:paddingRight="14dp"
-                android:paddingBottom="86dp"
+                android:paddingBottom="96dp"
+                android:scrollbars="none"
                 android:stretchMode="columnWidth"
                 android:verticalSpacing="10dp"
                 android:visibility="gone"/>
@@ -164,51 +239,80 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:gravity="center"
-                    android:text="Nhấn + để mở một file PDF."
+                    android:text="Nhấn “Mở PDF” để bắt đầu."
                     android:textColor="@color/h2x_muted"
                     android:textSize="14sp"/>
             </LinearLayout>
         </FrameLayout>
     </LinearLayout>
 
-    <ImageButton
+    <!-- Extended action button -->
+    <LinearLayout
         android:id="@+id/openButton"
-        android:layout_width="60dp"
-        android:layout_height="60dp"
-        android:layout_alignParentRight="true"
+        android:layout_width="wrap_content"
+        android:layout_height="52dp"
         android:layout_above="@+id/bottomNav"
-        android:layout_marginRight="20dp"
-        android:layout_marginBottom="18dp"
-        android:background="@drawable/home_plus"
-        android:contentDescription="Open PDF"
+        android:layout_alignParentRight="true"
+        android:layout_marginRight="16dp"
+        android:layout_marginBottom="16dp"
+        android:background="@drawable/fab_pill"
+        android:clickable="true"
+        android:contentDescription="Mở PDF"
         android:elevation="8dp"
-        android:src="@drawable/ic_add_h2x"
-       />
+        android:focusable="true"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingLeft="16dp"
+        android:paddingRight="20dp">
+        <ImageView
+            android:layout_width="22dp"
+            android:layout_height="22dp"
+            android:src="@drawable/ic_plus_dark"/>
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8dp"
+            android:maxLines="1"
+            android:text="Mở PDF"
+            android:textColor="@color/h2x_on_accent"
+            android:textSize="15sp"
+            android:textStyle="bold"/>
+    </LinearLayout>
 
+    <!-- Bottom navigation -->
     <LinearLayout
         android:id="@+id/bottomNav"
         android:layout_width="match_parent"
-        android:layout_height="72dp"
+        android:layout_height="76dp"
         android:layout_alignParentBottom="true"
-        android:background="@color/h2x_surface"
+        android:background="@color/h2x_nav_bg"
         android:gravity="center"
-        android:orientation="horizontal">
+        android:orientation="horizontal"
+        android:paddingTop="6dp">
 
-        <LinearLayout android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/navLibraryIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_folder_h2x"/>
-            <TextView android:id="@+id/navLibraryText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Thư viện" android:textColor="@color/h2x_accent" android:textSize="11sp"/>
+        <LinearLayout android:id="@+id/navLibrary" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:id="@+id/navLibraryPill" android:layout_width="56dp" android:layout_height="30dp" android:background="@drawable/nav_pill">
+                <ImageView android:id="@+id/navLibraryIcon" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_folder_h2x"/>
+            </FrameLayout>
+            <TextView android:id="@+id/navLibraryText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="Thư viện" android:textColor="@color/h2x_accent_text" android:textSize="11sp"/>
         </LinearLayout>
-        <LinearLayout android:id="@+id/navRecent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/navRecentIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_recent_h2x"/>
-            <TextView android:id="@+id/navRecentText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Gần đây" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        <LinearLayout android:id="@+id/navRecent" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:id="@+id/navRecentPill" android:layout_width="56dp" android:layout_height="30dp">
+                <ImageView android:id="@+id/navRecentIcon" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_recent_h2x"/>
+            </FrameLayout>
+            <TextView android:id="@+id/navRecentText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="Gần đây" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
         </LinearLayout>
-        <LinearLayout android:id="@+id/navFavorites" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/navFavoritesIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_star_h2x"/>
-            <TextView android:id="@+id/navFavoritesText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Yêu thích" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        <LinearLayout android:id="@+id/navFavorites" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:id="@+id/navFavoritesPill" android:layout_width="56dp" android:layout_height="30dp">
+                <ImageView android:id="@+id/navFavoritesIcon" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_star_h2x"/>
+            </FrameLayout>
+            <TextView android:id="@+id/navFavoritesText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="Yêu thích" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
         </LinearLayout>
-        <LinearLayout android:id="@+id/navSettings" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:orientation="vertical">
-            <ImageView android:id="@+id/navSettingsIcon" android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/ic_settings_h2x"/>
-            <TextView android:id="@+id/navSettingsText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="3dp" android:text="Cài đặt" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
+        <LinearLayout android:id="@+id/navAccount" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center_horizontal" android:orientation="vertical">
+            <FrameLayout android:id="@+id/navAccountPill" android:layout_width="56dp" android:layout_height="30dp">
+                <ImageView android:id="@+id/navAccountIcon" android:layout_width="22dp" android:layout_height="22dp" android:layout_gravity="center" android:src="@drawable/ic_user_h2x"/>
+            </FrameLayout>
+            <TextView android:id="@+id/navAccountText" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:maxLines="1" android:text="Tài khoản" android:textColor="@color/h2x_muted" android:textSize="11sp"/>
         </LinearLayout>
     </LinearLayout>
 </RelativeLayout>

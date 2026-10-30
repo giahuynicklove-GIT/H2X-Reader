@@ -8,4 +8,14 @@
     <color name="h2x_muted">#9B9DA3</color>
     <color name="h2x_accent">#FF6A00</color>
     <color name="h2x_pdf">#EF4444</color>
+    <color name="h2x_stroke">#23252A</color>
+    <color name="h2x_card_stroke">#1E2024</color>
+    <color name="h2x_accent_soft">#2A1A0E</color>
+    <color name="h2x_accent_text">#FF8A3D</color>
+    <color name="h2x_pdf_bg">#2A1517</color>
+    <color name="h2x_pdf_text">#F28B82</color>
+    <color name="h2x_nav_bg">#0D0E10</color>
+    <color name="h2x_on_accent">#0B0B0C</color>
+    <color name="h2x_thumb">#EDEAE4</color>
+    <color name="h2x_text_soft">#C9CBD0</color>
 </resources>
