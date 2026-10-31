@@ -1,6 +1,6 @@
 // Account / login bottom sheets.
 import { tr, getLang } from "./i18n.js";
-import { h, icon, sheet, toast, fmtDate, fmtTime, initials } from "./ui.js";
+import { h, icon, sheet, toast, fmtDate, fmtTime, fillAvatar } from "./ui.js";
 import * as access from "./access.js";
 
 export function isAdvanced() {
@@ -146,7 +146,7 @@ function showSignedIn(p, onDone) {
     });
     return [
       h("div", { class: "acct" }, [
-        h("div", { class: "big" }, initials(p)),
+        (() => { const b = h("div", { class: "big" }); fillAvatar(b, p); return b; })(),
         h("div", {}, [h("div", { class: "nm" }, p.name || p.email.split("@")[0]), h("div", { class: "em" }, p.email), h("div", { class: "tag" }, [h("i"), "Bản nâng cao"])]),
       ]),
       h("div", { class: "tiles" }, [

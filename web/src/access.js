@@ -137,7 +137,7 @@ async function checkAccess(accessToken) {
 /* ------------------------------------------------------------------- actions */
 
 /** Turns a successful GHM auth reply into the encrypted 30-day pass (or a refusal). */
-async function finishLogin(o, fallbackEmail) {
+async function finishLogin(o, fallbackEmail, avatar) {
   if (!o || !o.accessToken) return { ok: false, message: MSG_BAD_REPLY };
   const email = (o.user && o.user.email) || fallbackEmail || "";
   try {
@@ -152,6 +152,7 @@ async function finishLogin(o, fallbackEmail) {
   const pass = {
     email,
     name: (o.user && o.user.displayName) || "",
+    avatar: avatar || "",
     refresh: o.refreshToken || "",
     issued: now,
     expires: now + PASS_MS,
@@ -186,6 +187,23 @@ export async function login(email, password) {
   }
 }
 
+/** The profile photo Google puts inside the ID token (JWT payload "picture"). */
+function pictureFromIdToken(idToken) {
+  try {
+    const part = idToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    const json = decodeURIComponent(
+      atob(part + "=".repeat((4 - (part.length % 4)) % 4))
+        .split("")
+        .map((c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0"))
+        .join("")
+    );
+    const url = JSON.parse(json).picture;
+    return typeof url === "string" && /^https:\/\//.test(url) ? url : "";
+  } catch (e) {
+    return "";
+  }
+}
+
 /** Sign in with a Google ID token (same GHM account that was registered with Google). */
 export async function loginWithGoogle(idToken) {
   if (!idToken) return { ok: false, message: MSG_GOOGLE };
@@ -199,7 +217,7 @@ export async function loginWithGoogle(idToken) {
     if (r.code !== 200) return { ok: false, message: r.code === 400 || r.code === 401 ? MSG_GOOGLE : "GHM đang bận (mã " + r.code + "). Thử lại sau." };
     const o = parseJson(r.body);
     if (!o) return { ok: false, message: MSG_BAD_REPLY };
-    return await finishLogin(o, "");
+    return await finishLogin(o, "", pictureFromIdToken(idToken));
   } catch (e) {
     return { ok: false, message: MSG_NETWORK };
   }

@@ -122,6 +122,21 @@ export function dayLabel(ts) {
   return "Trước đó";
 }
 
+/** Puts the account photo (if any) into el, falling back to initials / fallbackText. */
+export function fillAvatar(el, pass, fallbackText) {
+  const text = pass ? initials(pass) : fallbackText || "H2X";
+  el.textContent = text;
+  if (pass && pass.avatar) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.referrerPolicy = "no-referrer";
+    img.className = "ph";
+    img.addEventListener("load", () => el.replaceChildren(img));
+    img.addEventListener("error", () => {});
+    img.src = pass.avatar;
+  }
+}
+
 export function initials(pass) {
   const src = (pass && (pass.name || pass.email)) || "";
   const parts = src.replace(/@.*/, "").split(/[\s._-]+/).filter(Boolean);

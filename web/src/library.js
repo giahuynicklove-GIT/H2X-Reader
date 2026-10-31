@@ -1,7 +1,7 @@
 // Library screen: recent documents, favourites, search, list/grid, open / drop PDF.
 import { tr } from "./i18n.js";
 import { showSettings } from "./settings.js";
-import { h, icon, toast, sheet, fmtSize, fmtTime, dayLabel, initials } from "./ui.js";
+import { h, icon, toast, sheet, fmtSize, fmtTime, dayLabel, fillAvatar } from "./ui.js";
 import { docs } from "./store.js";
 import * as access from "./access.js";
 import { showAccount } from "./account.js";
@@ -83,7 +83,7 @@ export function createLibrary({ onOpen, onFiles }) {
   function refreshAvatar() {
     const p = access.currentPass();
     const on = p && access.hasValidPass();
-    avatar.textContent = on ? initials(p) : "H2X";
+    fillAvatar(avatar, on ? p : null, "H2X");
     avatar.classList.toggle("off", !on);
   }
   access.onAccessChange(refreshAvatar);
