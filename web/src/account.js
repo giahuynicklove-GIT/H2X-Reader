@@ -1,0 +1,102 @@
+// Account / login bottom sheets.
+import { h, icon, sheet, toast, fmtDate, fmtTime, initials } from "./ui.js";
+import * as access from "./access.js";
+
+export function isAdvanced() {
+  return access.hasValidPass();
+}
+
+/** Account sheet: login form when signed out, pass details when signed in. */
+export function showAccount(onDone) {
+  const p = access.currentPass();
+  if (p && access.hasValidPass()) return showSignedIn(p, onDone);
+  return showLogin({ onDone, expired: !!p });
+}
+
+/** Gate for Advanced-only actions. Returns true when allowed; otherwise shows the explanation sheet. */
+export function requireAdvanced(featureName, onDone) {
+  if (isAdvanced()) return true;
+  sheet((close) => [
+    h("h2", {}, "Bản nâng cao"),
+    h("p", {}, `“${featureName}” là chức năng trong bản nâng cao. Đăng nhập tài khoản GHM đã được cấp quyền để dùng.`),
+    h("button", { class: "pill", onclick: () => { close(); showLogin({ onDone }); } }, "Đăng nhập"),
+    h("button", { class: "pill ghost", onclick: close }, "Để sau"),
+  ]);
+  return false;
+}
+
+function showLogin({ onDone, expired } = {}) {
+  let busy = false;
+  const email = h("input", { class: "field", type: "email", placeholder: "Email GHM", autocomplete: "username", value: access.lastEmail(), inputmode: "email", autocapitalize: "off" });
+  const pass = h("input", { class: "field", type: "password", placeholder: "Mật khẩu", autocomplete: "current-password" });
+  const err = h("div", { class: "err" });
+  const btn = h("button", { class: "pill" }, "Đăng nhập");
+
+  return sheet((close) => {
+    const go = async () => {
+      if (busy) return;
+      busy = true;
+      btn.disabled = true;
+      btn.textContent = "Đang đăng nhập…";
+      err.textContent = "";
+      const r = await access.login(email.value, pass.value);
+      busy = false;
+      btn.disabled = false;
+      btn.textContent = "Đăng nhập";
+      if (!r.ok) {
+        err.textContent = r.message;
+        return;
+      }
+      close();
+      toast("Đã mở khóa bản nâng cao");
+      onDone?.();
+    };
+    btn.addEventListener("click", go);
+    pass.addEventListener("keydown", (e) => e.key === "Enter" && go());
+    email.addEventListener("keydown", (e) => e.key === "Enter" && pass.focus());
+    return [
+      h("h2", {}, "Tài khoản GHM"),
+      h("p", {}, expired ? "Phiên của bạn đã hết hạn. Đăng nhập lại để dùng bản nâng cao." : "Đọc PDF không cần đăng nhập. Đăng nhập để dùng Chú thích và Chỉnh sửa (bản nâng cao)."),
+      email,
+      pass,
+      err,
+      btn,
+      h("button", { class: "pill ghost", onclick: close }, "Đóng"),
+    ];
+  });
+}
+
+function showSignedIn(p, onDone) {
+  const left = Math.max(0, Math.ceil((p.expires - Date.now()) / 86400000));
+  const msg = h("div", { class: "err" });
+  const refreshBtn = h("button", { class: "pill" }, h("span", { html: icon.refresh }), "Làm mới quyền");
+  return sheet((close) => {
+    refreshBtn.addEventListener("click", async () => {
+      refreshBtn.disabled = true;
+      msg.textContent = "";
+      const r = await access.refreshNow();
+      refreshBtn.disabled = false;
+      if (r.ok) {
+        close();
+        toast("Đã gia hạn thêm 30 ngày");
+        onDone?.();
+      } else {
+        msg.textContent = r.message;
+        if (r.denied) onDone?.();
+      }
+    });
+    return [
+      h("div", { class: "acct" }, [
+        h("div", { class: "big" }, initials(p)),
+        h("div", {}, [h("div", { class: "nm" }, p.name || p.email.split("@")[0]), h("div", { class: "em" }, p.email), h("div", { class: "tag" }, [h("i"), "Bản nâng cao"])]),
+      ]),
+      h("div", { class: "tiles" }, [
+        h("div", { class: "tile" }, [h("div", { class: "k" }, "Dùng được tới"), h("div", { class: "v" }, fmtDate(p.expires)), h("div", { class: "s" }, `Còn ${left} ngày`)]),
+        h("div", { class: "tile" }, [h("div", { class: "k" }, "Kiểm tra lần cuối"), h("div", { class: "v" }, new Date(p.lastCheck).toDateString() === new Date().toDateString() ? "Hôm nay " + fmtTime(p.lastCheck) : fmtDate(p.lastCheck)), h("div", { class: "s m" }, "Tự gia hạn khi có mạng")]),
+      ]),
+      msg,
+      refreshBtn,
+      h("button", { class: "pill ghost danger", onclick: async () => { await access.logout(); close(); toast("Đã đăng xuất"); onDone?.(); } }, "Đăng xuất"),
+    ];
+  });
+}

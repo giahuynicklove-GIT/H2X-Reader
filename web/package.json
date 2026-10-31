@@ -1,0 +1,18 @@
+{
+  "name": "h2x-reader-web",
+  "version": "0.1.0",
+  "description": "H2X Reader web (Windows/iPhone) - MuPDF WASM",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/precache.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "mupdf": "^1.28.1"
+  },
+  "devDependencies": {
+    "vite": "^5.4.21"
+  },
+  "private": true,
+  "type": "module"
+}
