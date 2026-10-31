@@ -3,8 +3,10 @@
 //   bottom bar : Mục lục · Chú thích · Chỉnh sửa · Trang · Thêm  (+ page slider)
 //   Chú thích  : pen, highlight, underline, strike-through, text note        (Advanced)
 //   Chỉnh sửa  : image, rotate page, delete page                             (Advanced)
+import { tr } from "./i18n.js";
 import { h, icon, sheet, toast, flags } from "./ui.js";
 import { onAccessChange, hasValidPass } from "./access.js";
+import { getPref } from "./settings.js";
 
 const MAX_PIXELS = 14e6;
 const SWATCHES = [
@@ -456,7 +458,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       findCount.textContent = hits.length ? `${Math.max(hitCur + 1, 0)}/${hits.length}` : from + 8 >= n ? "0" : "…";
       if (hitCur < 0 && hits.length) goHit(0);
     }
-    if (!hits.length) findCount.textContent = "Không thấy";
+    if (!hits.length) findCount.textContent = tr("Không thấy");
   }
 
   function goHit(k) {
@@ -971,46 +973,96 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   }
 
   /* ------------------------------------------------------ presentation */
+  // Three slides live side by side (previous · current · next). Swiping drags them with
+  // the finger and, on release, they slide to the neighbour page (or snap back).
   async function present() {
     if (!info || flags.presenting) return;
     flags.presenting = true;
     hideSel();
     let i = current;
-    const cv = h("canvas");
-    const ov = h("div", { class: "present" }, cv);
+    const animate = getPref("anim", "slide") !== "none";
+    const mk = () => h("div", { class: "ps" }, h("canvas"));
+    let slots = { "-1": mk(), 0: mk(), 1: mk() };
+    const ov = h("div", { class: "present" }, [slots[-1], slots[0], slots[1]]);
     document.body.append(ov);
     try {
       await ov.requestFullscreen?.();
     } catch (e) {}
     history.pushState({ present: 1 }, "");
-    let token = 0;
-    const show = async () => {
-      const my = ++token;
-      const pg = info.pages[i];
+
+    const W = () => ov.clientWidth || innerWidth;
+    const layout = (dx, withTransition) => {
+      for (const k of [-1, 0, 1]) {
+        const el = slots[k];
+        el.style.transition = withTransition ? "transform .28s cubic-bezier(.22,.8,.3,1)" : "none";
+        el.style.transform = `translate3d(${k * W() + dx}px,0,0)`;
+      }
+    };
+    const tokens = { "-1": 0, 0: 0, 1: 0 };
+    const paint = async (k, idx) => {
+      const el = slots[k];
+      const cv = el.firstChild;
+      const my = ++tokens[k];
+      if (idx < 0 || idx >= info.pages.length) {
+        cv.width = cv.height = 0;
+        return;
+      }
+      const pg = info.pages[idx];
       const fit = Math.min(innerWidth / pg.w, innerHeight / pg.h);
       let s = fit * Math.min(window.devicePixelRatio || 1, 2);
       if (pg.w * s * pg.h * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (pg.w * pg.h));
-      const r = await engine.render(i, s);
-      if (my !== token) return;
+      const r = await engine.render(idx, s);
+      if (my !== tokens[k]) return;
       cv.width = r.width;
       cv.height = r.height;
       cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
       cv.style.width = Math.round(pg.w * fit) + "px";
       cv.style.height = Math.round(pg.h * fit) + "px";
     };
-    const go = (d) => {
-      const n = Math.max(0, Math.min(info.pages.length - 1, i + d));
-      if (n !== i) {
-        i = n;
-        show();
-      }
+    // current page first, then the neighbours so a swipe never shows a blank slide
+    const paintAll = async () => {
+      await paint(0, i);
+      paint(1, i + 1);
+      paint(-1, i - 1);
     };
+
+    let busy = false;
+    const go = (d) => {
+      const n = i + d;
+      if (busy) return;
+      if (n < 0 || n >= info.pages.length) {
+        if (animate) {
+          busy = true;
+          layout(-d * W() * 0.08, true);
+          setTimeout(() => { layout(0, true); busy = false; }, 140);
+        }
+        return;
+      }
+      const finish = () => {
+        // rotate the three slots so the one we moved to becomes "current"
+        const old = slots;
+        slots = d > 0 ? { "-1": old[0], 0: old[1], 1: old[-1] } : { "-1": old[1], 0: old[-1], 1: old[0] };
+        const tk = { ...tokens };
+        if (d > 0) { tokens[-1] = tk[0]; tokens[0] = tk[1]; tokens[1] = tk[-1]; }
+        else { tokens[-1] = tk[1]; tokens[0] = tk[-1]; tokens[1] = tk[0]; }
+        i = n;
+        layout(0, false);
+        paint(d > 0 ? 1 : -1, d > 0 ? i + 1 : i - 1);
+        busy = false;
+      };
+      if (!animate) return finish();
+      busy = true;
+      layout(-d * W(), true);
+      setTimeout(finish, 290);
+    };
+
     let ended = false;
     const exit = (fromPop) => {
       if (ended) return;
       ended = true;
       removeEventListener("keydown", onKey);
       removeEventListener("popstate", onPop);
+      removeEventListener("resize", onResize);
       document.removeEventListener("fullscreenchange", onFs);
       ov.remove();
       flags.presenting = false;
@@ -1028,19 +1080,52 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     };
     const onPop = () => exit(true); // the browser/phone Back button
     const onFs = () => { if (!document.fullscreenElement) exit(false); };
+    const onResize = () => { layout(0, false); paintAll(); };
     addEventListener("keydown", onKey);
     addEventListener("popstate", onPop);
+    addEventListener("resize", onResize);
     document.addEventListener("fullscreenchange", onFs);
-    let sx = null;
-    ov.addEventListener("pointerdown", (e) => { sx = e.clientX; });
-    ov.addEventListener("pointerup", (e) => {
-      if (sx == null) return;
-      const dx = e.clientX - sx;
-      sx = null;
-      if (Math.abs(dx) > 50) go(dx < 0 ? 1 : -1);
-      else go(e.clientX > innerWidth / 3 ? 1 : -1);
+
+    // touch / mouse: drag follows the finger
+    let drag = null;
+    ov.addEventListener("pointerdown", (e) => {
+      if (busy) return;
+      drag = { x: e.clientX, t: performance.now(), dx: 0, moved: false };
+      ov.setPointerCapture?.(e.pointerId);
     });
-    show();
+    ov.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      let dx = e.clientX - drag.x;
+      if (Math.abs(dx) > 8) drag.moved = true;
+      if (!drag.moved || !animate) return;
+      // rubber-band at the first / last page
+      if ((dx > 0 && i === 0) || (dx < 0 && i === info.pages.length - 1)) dx *= 0.3;
+      drag.dx = dx;
+      layout(dx, false);
+    });
+    const release = (e) => {
+      if (!drag) return;
+      const d = drag;
+      drag = null;
+      const dx = e.clientX - d.x;
+      const speed = Math.abs(dx) / Math.max(1, performance.now() - d.t); // px per ms
+      if (!d.moved) return go(e.clientX > innerWidth / 3 ? 1 : -1); // a tap
+      if (Math.abs(dx) > W() * 0.2 || (speed > 0.5 && Math.abs(dx) > 30)) {
+        const dir = dx < 0 ? 1 : -1;
+        if (animate && !(i + dir < 0 || i + dir >= info.pages.length)) {
+          // continue from where the finger left off
+          busy = false;
+          go(dir);
+        } else {
+          layout(0, animate);
+        }
+      } else layout(0, animate); // not far enough: snap back
+    };
+    ov.addEventListener("pointerup", release);
+    ov.addEventListener("pointercancel", () => { drag = null; layout(0, animate); });
+
+    layout(0, false);
+    paintAll();
   }
 
   /* -------------------------------------------------------------- api */

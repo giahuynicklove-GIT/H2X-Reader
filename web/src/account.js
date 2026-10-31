@@ -1,4 +1,5 @@
 // Account / login bottom sheets.
+import { tr } from "./i18n.js";
 import { h, icon, sheet, toast, fmtDate, fmtTime, initials } from "./ui.js";
 import * as access from "./access.js";
 
@@ -37,14 +38,14 @@ function showLogin({ onDone, expired } = {}) {
       if (busy) return;
       busy = true;
       btn.disabled = true;
-      btn.textContent = "Đang đăng nhập…";
+      btn.textContent = tr("Đang đăng nhập…");
       err.textContent = "";
       const r = await access.login(email.value, pass.value);
       busy = false;
       btn.disabled = false;
-      btn.textContent = "Đăng nhập";
+      btn.textContent = tr("Đăng nhập");
       if (!r.ok) {
-        err.textContent = r.message;
+        err.textContent = tr(r.message);
         return;
       }
       close();
@@ -81,7 +82,7 @@ function showSignedIn(p, onDone) {
         toast("Đã gia hạn thêm 30 ngày");
         onDone?.();
       } else {
-        msg.textContent = r.message;
+        msg.textContent = tr(r.message);
         if (r.denied) onDone?.();
       }
     });
