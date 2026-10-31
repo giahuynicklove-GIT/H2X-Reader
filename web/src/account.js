@@ -1,5 +1,5 @@
 // Account / login bottom sheets.
-import { tr } from "./i18n.js";
+import { tr, getLang } from "./i18n.js";
 import { h, icon, sheet, toast, fmtDate, fmtTime, initials } from "./ui.js";
 import * as access from "./access.js";
 
@@ -24,6 +24,27 @@ export function requireAdvanced(featureName, onDone) {
     h("button", { class: "pill ghost", onclick: close }, "Để sau"),
   ]);
   return false;
+}
+
+// Same Google OAuth client that GHM Platform itself uses for "Continue with Google".
+const GOOGLE_CLIENT_ID = "1079247279851-cen0qk9kapr409u4kbif02q0ntpmbdi8.apps.googleusercontent.com";
+let gisPromise = null;
+function loadGis() {
+  if (window.google && window.google.accounts && window.google.accounts.id) return Promise.resolve();
+  if (!gisPromise) {
+    gisPromise = new Promise((resolve, reject) => {
+      const sc = document.createElement("script");
+      sc.src = "https://accounts.google.com/gsi/client";
+      sc.async = true;
+      sc.onload = () => resolve();
+      sc.onerror = () => {
+        gisPromise = null;
+        reject(new Error("gis"));
+      };
+      document.head.append(sc);
+    });
+  }
+  return gisPromise;
 }
 
 function showLogin({ onDone, expired } = {}) {
@@ -52,6 +73,41 @@ function showLogin({ onDone, expired } = {}) {
       toast("Đã mở khóa bản nâng cao");
       onDone?.();
     };
+    const finish = async (r) => {
+      if (!r.ok) {
+        err.textContent = tr(r.message);
+        return;
+      }
+      close();
+      toast("Đã mở khóa bản nâng cao");
+      onDone?.();
+    };
+    const gbox = h("div", { class: "gbox" });
+    loadGis()
+      .then(() => {
+        google.accounts.id.initialize({
+          client_id: GOOGLE_CLIENT_ID,
+          callback: async (resp) => {
+            if (busy) return;
+            busy = true;
+            err.textContent = "";
+            gbox.classList.add("busy");
+            const r = await access.loginWithGoogle(resp && resp.credential);
+            busy = false;
+            gbox.classList.remove("busy");
+            finish(r);
+          },
+        });
+        google.accounts.id.renderButton(gbox, {
+          theme: "filled_black",
+          size: "large",
+          shape: "pill",
+          text: "continue_with",
+          width: Math.min(360, Math.max(240, (innerWidth || 360) - 48)),
+          locale: getLang(),
+        });
+      })
+      .catch(() => gbox.remove());
     btn.addEventListener("click", go);
     pass.addEventListener("keydown", (e) => e.key === "Enter" && go());
     email.addEventListener("keydown", (e) => e.key === "Enter" && pass.focus());
@@ -62,6 +118,8 @@ function showLogin({ onDone, expired } = {}) {
       pass,
       err,
       btn,
+      h("div", { class: "or" }, "hoặc"),
+      gbox,
       h("button", { class: "pill ghost", onclick: close }, "Đóng"),
     ];
   });

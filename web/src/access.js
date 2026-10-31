@@ -15,6 +15,7 @@ const STALE_MS = 24 * 60 * 60 * 1000;
 const RETRY_MS = 10 * 60 * 1000;
 
 const MSG_NETWORK = "Không kết nối được tới GHM. Kiểm tra mạng rồi thử lại.";
+const MSG_GOOGLE = "Đăng nhập Google không thành công. Thử lại, hoặc dùng email và mật khẩu GHM.";
 const MSG_BAD_REPLY = "GHM trả về dữ liệu không hợp lệ. Thử lại sau.";
 
 let cached = null; // decrypted pass
@@ -135,6 +136,41 @@ async function checkAccess(accessToken) {
 
 /* ------------------------------------------------------------------- actions */
 
+/** Turns a successful GHM auth reply into the encrypted 30-day pass (or a refusal). */
+async function finishLogin(o, fallbackEmail) {
+  if (!o || !o.accessToken) return { ok: false, message: MSG_BAD_REPLY };
+  const email = (o.user && o.user.email) || fallbackEmail || "";
+  try {
+    localStorage.setItem("h2x_last_email", email);
+  } catch (e) {}
+  const allowed = await checkAccess(o.accessToken);
+  if (!allowed) {
+    if (o.refreshToken) revokeQuietly(o.refreshToken);
+    return { ok: false, message: "Tài khoản này chưa được cấp quyền dùng bản nâng cao của H2X Reader. Liên hệ quản trị GHM." };
+  }
+  const now = Date.now();
+  const pass = {
+    email,
+    name: (o.user && o.user.displayName) || "",
+    refresh: o.refreshToken || "",
+    issued: now,
+    expires: now + PASS_MS,
+    lastCheck: now,
+    lastSeen: now,
+  };
+  await savePass(pass);
+  emit();
+  return { ok: true, pass };
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch (e) {
+    return null;
+  }
+}
+
 /** Resolves { ok:true, pass } | { ok:false, message }. */
 export async function login(email, password) {
   email = (email || "").trim();
@@ -142,34 +178,28 @@ export async function login(email, password) {
   try {
     const r = await http("POST", "/api/v1/auth/login", { email, password });
     if (r.code !== 200) return { ok: false, message: loginErrorMessage(r.code) };
-    let o;
-    try {
-      o = JSON.parse(r.body);
-    } catch (e) {
-      return { ok: false, message: MSG_BAD_REPLY };
-    }
-    if (!o.accessToken) return { ok: false, message: MSG_BAD_REPLY };
-    try {
-      localStorage.setItem("h2x_last_email", email);
-    } catch (e) {}
-    const allowed = await checkAccess(o.accessToken);
-    if (!allowed) {
-      if (o.refreshToken) revokeQuietly(o.refreshToken);
-      return { ok: false, message: "Tài khoản này chưa được cấp quyền dùng bản nâng cao của H2X Reader. Liên hệ quản trị GHM." };
-    }
-    const now = Date.now();
-    const pass = {
-      email: (o.user && o.user.email) || email,
-      name: (o.user && o.user.displayName) || "",
-      refresh: o.refreshToken || "",
-      issued: now,
-      expires: now + PASS_MS,
-      lastCheck: now,
-      lastSeen: now,
-    };
-    await savePass(pass);
-    emit();
-    return { ok: true, pass };
+    const o = parseJson(r.body);
+    if (!o) return { ok: false, message: MSG_BAD_REPLY };
+    return await finishLogin(o, email);
+  } catch (e) {
+    return { ok: false, message: MSG_NETWORK };
+  }
+}
+
+/** Sign in with a Google ID token (same GHM account that was registered with Google). */
+export async function loginWithGoogle(idToken) {
+  if (!idToken) return { ok: false, message: MSG_GOOGLE };
+  try {
+    const r = await http("POST", "/api/v1/auth/google", {
+      idToken,
+      device: { installationId: null, platform: "web", appVersion: "web-0.3", deviceName: (navigator.platform || "browser").slice(0, 60) },
+    });
+    if (r.code === 403) return { ok: false, message: "Tài khoản bị khóa hoặc chưa được cấp quyền." };
+    if (r.code === 429) return { ok: false, message: "Thử quá nhiều lần. Đợi một lát rồi thử lại." };
+    if (r.code !== 200) return { ok: false, message: r.code === 400 || r.code === 401 ? MSG_GOOGLE : "GHM đang bận (mã " + r.code + "). Thử lại sau." };
+    const o = parseJson(r.body);
+    if (!o) return { ok: false, message: MSG_BAD_REPLY };
+    return await finishLogin(o, "");
   } catch (e) {
     return { ok: false, message: MSG_NETWORK };
   }
