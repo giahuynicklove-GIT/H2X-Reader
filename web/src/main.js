@@ -16,7 +16,8 @@ const library = createLibrary({
 
 const viewer = createViewer({
   engine,
-  requireAdvanced: (name) => requireAdvanced(name, () => {}),
+  requireAdvanced: (name, cb) => requireAdvanced(name, cb || (() => {})),
+  onMeta: (meta) => docs.put(meta),
   onBack: () => {
     if (history.state && history.state.view === "viewer") history.back();
     else closeViewer();

@@ -37,18 +37,47 @@ function safeMeta(key) {
   }
 }
 
+function opened() {
+  try {
+    doc.asPDF()?.enableJournal();
+  } catch (e) {}
+  return { ...info(), ...undoState() };
+}
+
+function undoState() {
+  const pdf = doc && doc.asPDF();
+  if (!pdf) return { canUndo: false, canRedo: false };
+  return { canUndo: !!pdf.canUndo(), canRedo: !!pdf.canRedo() };
+}
+
+// Runs one editing step as a single undoable operation.
+function edit(name, fn) {
+  const pdf = doc.asPDF();
+  pdf.beginOperation(name);
+  try {
+    const r = fn(pdf);
+    pdf.endOperation();
+    return r;
+  } catch (e) {
+    try {
+      pdf.abandonOperation();
+    } catch (e2) {}
+    throw e;
+  }
+}
+
 const handlers = {
   open({ buffer }) {
     if (doc) doc.destroy?.();
     doc = mupdf.Document.openDocument(buffer, "application/pdf");
     if (doc.needsPassword()) return { needsPassword: true };
-    return info();
+    return opened();
   },
 
   password({ password }) {
     const ok = doc.authenticatePassword(password);
     if (!ok) return { needsPassword: true, wrong: true };
-    return info();
+    return opened();
   },
 
   render({ page, scale }) {
@@ -97,18 +126,91 @@ const handlers = {
     return hits;
   },
 
-  highlight({ page, quads, kind, color }) {
-    const pdf = doc.asPDF();
-    const p = pdf.loadPage(page);
+  markup({ page, quads, kind, color, opacity }) {
     const type = kind === "underline" ? "Underline" : kind === "strike" ? "StrikeOut" : "Highlight";
-    const a = p.createAnnotation(type);
-    a.setColor(color || [1, 0.85, 0.2]);
-    a.setQuadPoints(quads);
-    try {
-      a.setAuthor("H2X Reader");
-    } catch (e) {}
-    a.update();
-    return true;
+    edit("Markup", (pdf) => {
+      const a = pdf.loadPage(page).createAnnotation(type);
+      a.setColor(color || [1, 0.85, 0.2]);
+      a.setQuadPoints(quads);
+      if (opacity != null && opacity < 1) a.setOpacity(opacity);
+      try {
+        a.setAuthor("H2X Reader");
+      } catch (e) {}
+      a.update();
+    });
+    return undoState();
+  },
+
+  ink({ page, strokes, color, width, opacity }) {
+    edit("Ink", (pdf) => {
+      const a = pdf.loadPage(page).createAnnotation("Ink");
+      a.setColor(color || [0, 0, 0]);
+      a.setBorderWidth(width || 2);
+      if (opacity != null && opacity < 1) a.setOpacity(opacity);
+      a.setInkList(strokes);
+      a.update();
+    });
+    return undoState();
+  },
+
+  freetext({ page, rect, text, size, color, bg }) {
+    edit("Text", (pdf) => {
+      const a = pdf.loadPage(page).createAnnotation("FreeText");
+      a.setRect(rect);
+      a.setDefaultAppearance("Helv", size || 12, color || [0, 0, 0]);
+      if (bg) a.setInteriorColor(bg);
+      a.setContents(text);
+      a.update();
+    });
+    return undoState();
+  },
+
+  stamp({ page, rect, image }) {
+    edit("Image", (pdf) => {
+      const a = pdf.loadPage(page).createAnnotation("Stamp");
+      a.setStampImage(new mupdf.Image(new Uint8Array(image)));
+      a.setRect(rect);
+      a.update();
+    });
+    return undoState();
+  },
+
+  link({ page, rect, uri }) {
+    edit("Link", (pdf) => {
+      pdf.loadPage(page).createLink(rect, uri);
+    });
+    return undoState();
+  },
+
+  rotate({ page, delta }) {
+    edit("Rotate", (pdf) => {
+      const obj = pdf.loadPage(page).getObject();
+      let cur = 0;
+      try {
+        const r = obj.getInheritable("Rotate");
+        if (r && r.isNumber()) cur = r.asNumber();
+      } catch (e) {}
+      obj.put("Rotate", (((cur + delta) % 360) + 360) % 360);
+    });
+    return { ...info(), ...undoState() };
+  },
+
+  deletePage({ page }) {
+    if (doc.countPages() <= 1) throw new Error("Không thể xóa trang duy nhất");
+    edit("DeletePage", (pdf) => pdf.deletePage(page));
+    return { ...info(), ...undoState() };
+  },
+
+  undo() {
+    const pdf = doc.asPDF();
+    if (pdf.canUndo()) pdf.undo();
+    return { ...info(), ...undoState() };
+  },
+
+  redo() {
+    const pdf = doc.asPDF();
+    if (pdf.canRedo()) pdf.redo();
+    return { ...info(), ...undoState() };
   },
 
   save() {

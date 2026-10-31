@@ -45,8 +45,32 @@ export class PdfEngine {
   search(needle, from, to) {
     return this.call("search", { needle, from, to });
   }
-  highlight(page, quads, kind, color) {
-    return this.call("highlight", { page, quads, kind, color });
+  markup(page, quads, kind, color, opacity) {
+    return this.call("markup", { page, quads, kind, color, opacity });
+  }
+  ink(page, strokes, color, width, opacity) {
+    return this.call("ink", { page, strokes, color, width, opacity });
+  }
+  freetext(page, rect, text, size, color, bg) {
+    return this.call("freetext", { page, rect, text, size, color, bg });
+  }
+  stamp(page, rect, image) {
+    return this.call("stamp", { page, rect, image }, [image]);
+  }
+  link(page, rect, uri) {
+    return this.call("link", { page, rect, uri });
+  }
+  rotate(page, delta) {
+    return this.call("rotate", { page, delta });
+  }
+  deletePage(page) {
+    return this.call("deletePage", { page });
+  }
+  undo() {
+    return this.call("undo", {});
+  }
+  redo() {
+    return this.call("redo", {});
   }
   save() {
     return this.call("save", {});
