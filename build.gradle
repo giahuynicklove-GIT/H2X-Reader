@@ -20,7 +20,11 @@ allprojects {
 		} else {
 			maven { url "file://${System.properties['user.home']}/MAVEN" }
 		}
-		maven { url 'https://maven.ghostscript.com/' }
+		// Only MuPDF's own artifacts come from here; androidx etc. never wait on this server.
+		maven {
+			url 'https://maven.ghostscript.com/'
+			content { includeGroup 'com.artifex.mupdf' }
+		}
 		google()
 		mavenCentral()
 	}
