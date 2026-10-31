@@ -51,6 +51,19 @@ export function createLibrary({ onOpen, onFiles }) {
   chipRow.append(sortBtn, modeBtn);
 
   const body = h("div", { class: "lib-scroll" });
+  // bottom navigation (same four entries as the Android app)
+  const navDefs = [
+    ["all", icon.folder, "Thư viện"],
+    ["recent", icon.clock, "Gần đây"],
+    ["favorites", icon.star, "Yêu thích"],
+    ["account", icon.user, "Tài khoản"],
+  ];
+  const navBtns = {};
+  const nav = h("nav", { class: "bnav" }, h("div", { class: "bnav-in" }, navDefs.map(([key, ic, label]) => {
+    const b = h("button", { class: "nb", onclick: () => (key === "account" ? showAccount(refreshAvatar) : ((state.filter = key), render())) }, [h("span", { class: "nbi", html: ic }), h("span", { class: "nbl" }, label)]);
+    navBtns[key] = b;
+    return b;
+  })));
   const fab = h("button", { class: "fab", onclick: () => fileInput.click() }, [h("span", { html: icon.plus }), "Mở PDF"]);
 
   const logo = h("button", { class: "logo", style: "padding:2px", "aria-label": "Menu", onclick: () => showMenu() }, h("img", { src: "./logo.png", alt: "H2X" }));
@@ -60,6 +73,7 @@ export function createLibrary({ onOpen, onFiles }) {
     chipRow,
     body,
     fab,
+    nav,
     fileInput
   );
 
@@ -140,6 +154,7 @@ export function createLibrary({ onOpen, onFiles }) {
   function render() {
     for (const u of urls.splice(0)) URL.revokeObjectURL(u);
     for (const [k, c] of Object.entries(chips)) c.classList.toggle("on", state.filter === k);
+    for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", state.filter === k);
     modeBtn.innerHTML = state.mode === "list" ? icon.grid : icon.list;
     const items = visible();
     count.textContent = items.length + " tài liệu";
