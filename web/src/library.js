@@ -1,4 +1,6 @@
 // Library screen: recent documents, favourites, search, list/grid, open / drop PDF.
+import { tr } from "./i18n.js";
+import { showSettings } from "./settings.js";
 import { h, icon, toast, sheet, fmtSize, fmtTime, dayLabel, initials } from "./ui.js";
 import { docs } from "./store.js";
 import * as access from "./access.js";
@@ -25,6 +27,7 @@ export function createLibrary({ onOpen, onFiles }) {
   const title = h("div", { class: "t" }, "H2X Reader");
   const count = h("div", { class: "c" });
   const avatar = h("button", { class: "circle avatar", onclick: () => showAccount(refreshAvatar), "aria-label": "Tài khoản" });
+  const settingsBtn = h("button", { class: "circle", "aria-label": "Cài đặt", html: icon.settings, onclick: () => openSettings() });
   const searchInput = h("input", { placeholder: "Tìm tài liệu…", type: "search" });
   const searchRow = h("div", { class: "searchrow hidden" }, searchInput);
   const searchBtn = h("button", { class: "circle", "aria-label": "Tìm", html: icon.search, onclick: () => {
@@ -68,7 +71,7 @@ export function createLibrary({ onOpen, onFiles }) {
 
   const logo = h("button", { class: "logo", style: "padding:2px", "aria-label": "Menu", onclick: () => showMenu() }, h("img", { src: "./logo.png", alt: "H2X" }));
   root.append(
-    h("div", { class: "lib-head" }, [logo, h("div", { class: "titles" }, [title, count]), searchBtn, avatar]),
+    h("div", { class: "lib-head" }, [logo, h("div", { class: "titles" }, [title, count]), searchBtn, settingsBtn, avatar]),
     searchRow,
     chipRow,
     body,
@@ -86,15 +89,22 @@ export function createLibrary({ onOpen, onFiles }) {
   access.onAccessChange(refreshAvatar);
   refreshAvatar();
 
+  function openSettings() {
+    showSettings({
+      onViewChange: (m) => { state.mode = m; render(); },
+      onAccount: () => showAccount(refreshAvatar),
+      onClearRecent: async () => { await docs.clear(); await load(); toast("Đã xóa danh sách gần đây"); },
+    });
+  }
+
   function showMenu() {
     sheet((close) => [
       h("h2", {}, "H2X Reader"),
       h("div", { class: "menu" }, [
         h("button", { onclick: () => { close(); fileInput.click(); } }, [h("span", { html: icon.plus }), "Mở PDF"]),
+        h("button", { onclick: () => { close(); openSettings(); } }, [h("span", { html: icon.settings }), "Cài đặt"]),
         h("button", { onclick: () => { close(); showAccount(refreshAvatar); } }, [h("span", { html: icon.user }), "Tài khoản GHM"]),
-        h("button", { onclick: async () => { close(); await docs.clear(); await load(); toast("Đã xóa danh sách gần đây"); } }, [h("span", { html: icon.trash }), "Xóa danh sách gần đây"]),
       ]),
-      h("p", {}, "H2X Reader web · MuPDF engine · v0.1"),
     ]);
   }
 
@@ -157,7 +167,7 @@ export function createLibrary({ onOpen, onFiles }) {
     for (const [k, b] of Object.entries(navBtns)) b.classList.toggle("on", state.filter === k);
     modeBtn.innerHTML = state.mode === "list" ? icon.grid : icon.list;
     const items = visible();
-    count.textContent = items.length + " tài liệu";
+    count.textContent = tr(items.length + " tài liệu");
     body.replaceChildren();
     if (!items.length) {
       body.append(h("div", { class: "empty" }, [h("b", {}, state.items.length ? "Không có tài liệu phù hợp" : "Chưa có tài liệu nào"), state.items.length ? "Thử bộ lọc khác." : "Bấm “Mở PDF” hoặc kéo thả file PDF vào đây."]));
