@@ -95,6 +95,8 @@ const EN = {
   "Email hoặc mật khẩu không đúng, hoặc tài khoản này chưa có mật khẩu (đăng ký bằng Google).": "Wrong email or password, or this account has no password (registered with Google).",
   "Tài khoản bị khóa hoặc chưa được cấp quyền.": "The account is locked or has not been granted access.",
   "Thử quá nhiều lần. Đợi một lát rồi thử lại.": "Too many attempts. Wait a moment and try again.",
+  "Đăng nhập Google không thành công. Thử lại, hoặc dùng email và mật khẩu GHM.": "Google sign-in failed. Try again, or use your GHM email and password.",
+  "hoặc": "or",
   "Nhập email và mật khẩu.": "Enter your email and password.",
   "Tài khoản này chưa được cấp quyền dùng bản nâng cao của H2X Reader. Liên hệ quản trị GHM.": "This account has not been granted H2X Reader Advanced. Contact your GHM administrator.",
   "Chưa đăng nhập.": "Not signed in.",
