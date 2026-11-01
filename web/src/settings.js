@@ -40,13 +40,14 @@ export function showSettings(hooks = {}) {
       }),
     ]),
 
-    h("div", { class: "set" }, [
-      h("div", { class: "k" }, "Hiển thị thư viện"),
-      segmented([["list", "Danh sách"], ["grid", "Lưới"]], getPref("mode", "list"), (k) => {
-        setPref("mode", k);
-        hooks.onViewChange?.(k);
-      }),
-    ]),
+    hooks.onViewChange &&
+      h("div", { class: "set" }, [
+        h("div", { class: "k" }, "Hiển thị thư viện"),
+        segmented([["list", "Danh sách"], ["grid", "Lưới"]], getPref("mode", "list"), (k) => {
+          setPref("mode", k);
+          hooks.onViewChange?.(k);
+        }),
+      ]),
 
     h("div", { class: "set" }, [
       h("div", { class: "k" }, "Hiệu ứng chuyển trang khi trình chiếu"),
@@ -55,7 +56,7 @@ export function showSettings(hooks = {}) {
 
     h("div", { class: "menu" }, [
       h("button", { onclick: () => { close(); hooks.onAccount?.(); } }, [h("span", { html: icon.user }), "Tài khoản GHM"]),
-      h("button", { onclick: async () => { close(); await hooks.onClearRecent?.(); } }, [h("span", { html: icon.trash }), "Xóa danh sách gần đây"]),
+      hooks.onClearRecent && h("button", { onclick: async () => { close(); await hooks.onClearRecent?.(); } }, [h("span", { html: icon.trash }), "Xóa danh sách gần đây"]),
     ]),
     h("p", {}, "H2X Reader web · MuPDF engine · v0.2"),
     h("button", { class: "pill ghost", onclick: close }, "Đóng"),
