@@ -189,17 +189,18 @@ const handlers = {
     return undoState();
   },
 
-  shape({ page, kind, rect, p1, p2, color, width }) {
+  shape({ page, kind, rect, p1, p2, color, width, ends }) {
     edit("Shape", (pdf) => {
       const pg = pdf.loadPage(page);
       let a;
       if (kind === "line" || kind === "arrow") {
         a = pg.createAnnotation("Line");
         a.setLine(p1, p2);
-        if (kind === "arrow") {
+        const e = ends || (kind === "arrow" ? ["None", "OpenArrow"] : null);
+        if (e) {
           try {
-            a.setLineEndingStyles("None", "OpenArrow");
-          } catch (e) {}
+            a.setLineEndingStyles(e[0], e[1]);
+          } catch (err) {}
         }
       } else {
         a = pg.createAnnotation(kind === "ellipse" ? "Circle" : "Square");
@@ -227,6 +228,57 @@ const handlers = {
       }
     }
     return out;
+  },
+
+  // editable annotations of one page, for select / move / resize in the viewer
+  pageAnnots({ page }) {
+    const out = [];
+    const list = doc.loadPage(page).getAnnotations();
+    list.forEach((a, idx) => {
+      const type = a.getType();
+      if (type === "Link" || type === "Popup" || type === "Widget") return;
+      const o = { idx, type, rect: a.getBounds() };
+      const shape = type === "Square" || type === "Circle";
+      const line = type === "Line";
+      const box = shape || line || type === "Stamp" || type === "FreeText" || type === "Text";
+      o.box = box;
+      try {
+        if (shape || type === "Stamp" || type === "FreeText" || type === "Text") o.rect = a.getRect();
+      } catch (e) {}
+      if (line) {
+        try {
+          o.line = a.getLine();
+          o.ends = a.getLineEndingStyles();
+        } catch (e) {}
+      }
+      if (shape || line) {
+        try {
+          o.color = a.getColor();
+          o.width = a.getBorderWidth();
+        } catch (e) {}
+      }
+      out.push(o);
+    });
+    return out;
+  },
+
+  updateAnnot({ page, idx, rect, line, color, width, ends, del }) {
+    edit(del ? "Delete annotation" : "Edit annotation", (pdf) => {
+      const pg = pdf.loadPage(page);
+      const a = pg.getAnnotations()[idx];
+      if (!a) return;
+      if (del) {
+        pg.deleteAnnotation(a);
+        return;
+      }
+      if (line) a.setLine(line[0], line[1]);
+      else if (rect) a.setRect(rect);
+      if (ends) a.setLineEndingStyles(ends[0], ends[1]);
+      if (color) a.setColor(color);
+      if (width) a.setBorderWidth(width);
+      a.update();
+    });
+    return undoState();
   },
 
   saveProtected({ password }) {

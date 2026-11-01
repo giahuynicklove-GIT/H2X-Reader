@@ -10,7 +10,7 @@ export function getLang() {
     const l = localStorage.getItem("h2x_lang");
     if (l === "vi" || l === "en") return l;
   } catch (e) {}
-  return "vi";
+  return "en";
 }
 
 export function setLang(l) {
@@ -53,6 +53,51 @@ const EN = {
   // settings
   "Cài đặt": "Settings",
   "Ngôn ngữ": "Language",
+  "Giao diện": "Appearance",
+  "Dấu ký": "Signature stamp",
+  "Công cụ": "Tool",
+  "Chọn một công cụ ở trên · bấm vào hình hoặc ảnh đã đặt để chỉnh sửa": "Pick a tool above · click a placed shape or image to edit it",
+  "Xóa mục này": "Delete",
+  "Đang đặt": "Placing",
+  "Kéo ảnh để di chuyển · kéo góc để đổi cỡ · bấm trang để đổi chỗ": "Drag to move · drag a corner to resize · click the page to reposition",
+  "Xác nhận": "Confirm",
+  "✓ Đặt": "✓ Place",
+  "✕ Hủy": "✕ Cancel",
+  "Đang chọn": "Selected",
+  "Màu": "Colour",
+  "Kiểu đầu mũi tên": "Arrow-head style",
+  "Kích thước": "Size",
+  "Kéo góc để đổi cỡ, kéo ảnh để di chuyển": "Drag a corner to resize, drag the image to move",
+  "Thao tác": "Actions",
+  "Loại hình": "Shape type",
+  "Cách vẽ": "How to draw",
+  "Kéo trên trang để vẽ · vẽ xong có thể chỉnh tiếp": "Drag on the page to draw · you can still adjust it afterwards",
+  "Cách đặt": "How to place",
+  "Bấm vào trang để đặt ghi chú": "Click the page to place the note",
+  "Bấm vào trang, rồi kéo góc để đổi cỡ": "Click the page, then drag a corner to resize",
+  "Bấm vào trang để đặt ảnh": "Click the page to place the image",
+  "Hở": "Open",
+  "Đặc": "Filled",
+  "Hai đầu": "Both ends",
+  "Đường thẳng / mũi tên": "Line / arrow",
+  "Họ tên người ký": "Signer's full name",
+  "Ghi ngày giờ ký": "Include date and time",
+  "Hãy nhập họ tên người ký": "Enter the signer's name",
+  "Tạo một dấu ký hiển thị (họ tên, ngày giờ, chữ ký tay nếu muốn). Đây không phải chữ ký số có chứng thư số.": "Creates a visible signature stamp (name, date/time, and a hand-drawn signature if you like). This is not a certificate-based digital signature.",
+  "Chữ ký tay (không bắt buộc):": "Hand-drawn signature (optional):",
+  "Tạo dấu ký": "Create stamp",
+  "Xóa chữ ký tay": "Clear signature",
+
+  "Lưu thành bản sao…": "Save as…",
+  "Lưu thành bản sao": "Save a copy",
+  "Tạo một file PDF mới từ tài liệu đang mở (đã gồm các chú thích). Bản gốc không thay đổi.": "Creates a new PDF from the open document (including your annotations). The original is not changed.",
+  "Tải về máy": "Download to this device",
+  "Lưu vào thư viện": "Save to library",
+  "Đã tải bản sao về máy": "Copy downloaded",
+  "Đã lưu bản sao vào thư viện": "Copy saved to your library",
+  "Tối": "Dark",
+  "Sáng": "Light",
+  "Có bản mới — bấm để cập nhật": "New version — tap to update",
   "Hiển thị thư viện": "Library view",
   "Danh sách": "List",
   "Lưới": "Grid",
@@ -240,6 +285,7 @@ const EN = {
 };
 
 const PATTERNS = [
+  [/^Không lưu được: (.+)$/, "Could not save: $1"],
   [/^Còn (\d+) ngày$/, "$1 days left"],
   [/^Hôm nay (.+)$/, "Today $1"],
   [/^1 tài liệu$/, "1 document"],

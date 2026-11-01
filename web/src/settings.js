@@ -15,6 +15,14 @@ export function setPref(key, value) {
   } catch (e) {}
 }
 
+export function applyTheme(k) {
+  setPref("theme", k);
+  if (k === "light") document.documentElement.dataset.theme = "light";
+  else delete document.documentElement.dataset.theme;
+  const m = document.querySelector('meta[name="theme-color"]');
+  if (m) m.setAttribute("content", k === "light" ? "#eceef2" : "#08090A");
+}
+
 function segmented(options, value, onPick) {
   const row = h("div", { class: "seg" });
   const draw = (v) => {
@@ -38,6 +46,11 @@ export function showSettings(hooks = {}) {
         setLang(k);
         setTimeout(() => location.reload(), 120);
       }),
+    ]),
+
+    h("div", { class: "set" }, [
+      h("div", { class: "k" }, "Giao diện"),
+      segmented([["dark", "Tối"], ["light", "Sáng"]], getPref("theme", "dark"), (k) => applyTheme(k)),
     ]),
 
     hooks.onViewChange &&

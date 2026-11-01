@@ -22,6 +22,11 @@ const viewer = createViewer({
     if (history.state && history.state.view === "viewer") history.back();
     else closeViewer();
   },
+  onSaveCopy: async (name, blob) => {
+    const id = newId();
+    await docs.putBlob(id, blob);
+    await docs.put({ id, name, size: blob.size, lastOpened: Date.now(), favorite: false, thumb: null });
+  },
   onChanged: async (meta, blob) => {
     meta.size = blob.size;
     await docs.putBlob(meta.id, blob);
@@ -158,5 +163,12 @@ library.load();
 
 // offline support
 if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController || document.getElementById("updbar")) return;
+    document.body.append(
+      h("button", { id: "updbar", class: "updbar", onclick: () => location.reload() }, "Có bản mới — bấm để cập nhật")
+    );
+  });
   addEventListener("load", () => navigator.serviceWorker.register("./sw.js").catch(() => {}));
 }
