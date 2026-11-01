@@ -116,7 +116,153 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     for (const k of ["annot", "edit"]) root.querySelector(`.bb[data-k="${k}"] .lk`)?.classList.toggle("hidden", hasValidPass());
   };
   onAccessChange(syncLock);
-  const root = h("div", { class: "view viewer hidden" }, [scroller, topbar, findBar, bbar, selPop]);
+
+  /* --------------------------------------- desktop layout (Foxit-style) */
+  // Wide screens get: document tabs, a ribbon with big labelled buttons, a docked side panel
+  // and a status bar. Phones/narrow windows keep the top/bottom bars above.
+  let rtab = "home";
+  let sideTab = null;
+  let sideNav = null;
+  let lastBm = false;
+  const deskMq = matchMedia("(min-width: 1000px)");
+
+  const docTabTitle = h("span", { class: "dt-name" });
+  const deskTabs = h("div", { class: "dtabs" }, [
+    h("button", { class: "dtab", onclick: () => back() }, [h("span", { html: icon.folder }), "Thư viện"]),
+    h("div", { class: "dtab on" }, [docTabTitle, h("button", { class: "dt-x", "aria-label": "Đóng", html: icon.close, onclick: () => back() })]),
+  ]);
+  const ribbonTabs = h("div", { class: "rtabs" });
+  const ribbonPanel = h("div", { class: "rpanel" });
+  const desktop = h("div", { class: "desktop" }, [deskTabs, ribbonTabs, ribbonPanel]);
+
+  const rb = (ic, label, fn, o = {}) =>
+    h("button", { class: "rbtn" + (o.on ? " on" : ""), disabled: o.disabled, title: tr(label), onclick: fn }, [h("span", { html: ic }), h("span", { class: "rl" }, label)]);
+  const rgroup = (kids, cls = "") => h("div", { class: "rgroup " + cls }, kids.flat().filter(Boolean));
+
+  function deskTab(k) {
+    if (k === "annot" || k === "edit") {
+      if (mode === k) return;
+      const label = k === "annot" ? "Chú thích" : "Chỉnh sửa";
+      if (!requireAdvanced(label, () => setMode(k))) return;
+      setMode(k);
+    } else {
+      rtab = k;
+      setMode(null);
+    }
+  }
+
+  function renderRibbon() {
+    const tabs = [["home", "Trang chủ"], ["annot", "Chú thích"], ["edit", "Chỉnh sửa"], ["view", "Xem"]];
+    ribbonTabs.replaceChildren(
+      ...tabs.map(([k, label]) =>
+        h("button", { class: "rtab" + (rtab === k ? " on" : ""), onclick: () => deskTab(k) }, [label, (k === "annot" || k === "edit") && !hasValidPass() ? h("span", { class: "lk", html: icon.lock }) : null])
+      )
+    );
+    const g = [];
+    if (rtab === "home") {
+      const bm = isBookmarked(current);
+      g.push(
+        rgroup([rb(icon.undo, "Hoàn tác", () => stepHistory("undo"), { disabled: undoBtn.disabled }), rb(icon.redo, "Làm lại", () => stepHistory("redo"), { disabled: redoBtn.disabled }), rb(icon.save, "Lưu PDF", () => download())]),
+        rgroup([rb(icon.find, "Tìm", () => toggleFind(true)), rb(bm ? icon.bookmarkOn : icon.bookmark, "Dấu trang", () => toggleBookmark(), { on: bm })]),
+        rgroup([rb(icon.present, "Trình chiếu", () => present())])
+      );
+    } else if (rtab === "view") {
+      g.push(
+        rgroup([rb(icon.plus, "Phóng to", () => zoomBy(1.25)), rb(icon.minus, "Thu nhỏ", () => zoomBy(1 / 1.25))]),
+        rgroup([rb(icon.fitw, "Vừa ngang", () => setZoom(fitZoom())), rb(icon.fitp, "Vừa trang", () => setZoom(fitPageZoom()))]),
+        rgroup([rb(icon.present, "Trình chiếu", () => present())])
+      );
+    } else if (mode === rtab) {
+      g.push(rgroup(TOOLS[mode].map(([key, label, ic]) => rb(icon[ic], label, () => setTool(key), { on: tool === key }))));
+      const nodes = optionNodes();
+      if (nodes.length) g.push(rgroup(nodes, "ropts"));
+    } else {
+      g.push(h("div", { class: "rhint" }, "Đăng nhập tài khoản GHM để dùng chức năng này."));
+    }
+    ribbonPanel.replaceChildren(...g);
+  }
+
+  const sideStrip = h("div", { class: "sidestrip" });
+  const sidePanel = h("div", { class: "sidepanel hidden" });
+  function renderSide() {
+    sideStrip.replaceChildren(
+      ...[["pages", icon.pages, "Trang"], ["outline", icon.toc, "Mục lục"], ["bookmarks", icon.bookmark, "Dấu trang"], ["find", icon.find, "Tìm"]].map(([k, ic, label]) =>
+        h("button", { class: "sbtn" + (sideTab === k ? " on" : ""), title: label, "aria-label": label, html: ic, onclick: () => toggleSide(k) })
+      )
+    );
+  }
+  function toggleSide(k) {
+    if (k === "find") return toggleFind(true);
+    sideTab = sideTab === k ? null : k;
+    refreshSide();
+  }
+  function refreshSide() {
+    sideNav?.dispose();
+    sideNav = null;
+    sidePanel.replaceChildren();
+    sidePanel.classList.toggle("hidden", !sideTab);
+    renderSide();
+    if (!sideTab || !info) return;
+    const label = { pages: "Trang", outline: "Mục lục", bookmarks: "Dấu trang" }[sideTab];
+    sideNav = makeNav(sideTab, (i) => gotoPage(i));
+    sideNav.mark(current);
+    sidePanel.append(h("div", { class: "sp-head" }, [label, h("button", { class: "ib", "aria-label": "Đóng", html: icon.close, onclick: () => toggleSide(sideTab) })]), sideNav.body);
+  }
+
+  // status bar: page navigation (left) · fit buttons and zoom (right)
+  const pgInput = h("input", { class: "pgin", type: "number", min: 1, value: 1, "aria-label": "Trang" });
+  const pgTotal = h("span", { class: "pgtot" }, "/ 1");
+  const goInput = () => pgInput.value && gotoPage(+pgInput.value - 1);
+  pgInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      goInput();
+      pgInput.blur();
+    }
+  });
+  pgInput.addEventListener("change", goInput);
+  const zRange = h("input", { class: "zrange", type: "range", min: 25, max: 400, value: 100, "aria-label": "Phóng to" });
+  zRange.addEventListener("input", () => setZoom(+zRange.value / 75));
+  const zPct = h("span", { class: "zpct" }, "100%");
+  const sb = (ic, label, fn) => h("button", { class: "sb", title: label, "aria-label": label, html: ic, onclick: fn });
+  const deskStatus = h("div", { class: "deskstatus" }, [
+    sb(icon.first, "Trang đầu", () => gotoPage(0)),
+    sb(icon.back, "Trang trước", () => gotoPage(current - 1)),
+    pgInput,
+    pgTotal,
+    sb(icon.next, "Trang sau", () => gotoPage(current + 1)),
+    sb(icon.last, "Trang cuối", () => gotoPage(pageEls.length - 1)),
+    h("div", { class: "grow" }),
+    sb(icon.fitw, "Vừa ngang", () => setZoom(fitZoom())),
+    sb(icon.fitp, "Vừa trang", () => setZoom(fitPageZoom())),
+    sb(icon.minus, "Thu nhỏ", () => zoomBy(1 / 1.25)),
+    zRange,
+    sb(icon.plus, "Phóng to", () => zoomBy(1.25)),
+    zPct,
+  ]);
+  function updateZoomUi() {
+    zRange.value = String(Math.round(zoom * 75));
+    zPct.textContent = Math.round(zoom * 75) + "%";
+  }
+  function fitPageZoom() {
+    const maxW = Math.max(...info.pages.map((p) => p.w));
+    const maxH = Math.max(...info.pages.map((p) => p.h));
+    return Math.max(0.2, Math.min(6, (scroller.clientWidth - 24) / maxW, (scroller.clientHeight - 24) / maxH));
+  }
+  const root = h("div", { class: "view viewer hidden" }, [desktop, h("div", { class: "deskbody" }, [sideStrip, sidePanel, scroller, findBar]), deskStatus, topbar, bbar, selPop]);
+  const applyDesk = () => {
+    const was = root.classList.contains("desk");
+    root.classList.toggle("desk", deskMq.matches);
+    if (was !== deskMq.matches && info) {
+      setTimeout(() => {
+        zoom = fitZoom();
+        applyZoomLayout();
+        pumpLater();
+      }, 0);
+    }
+  };
+  applyDesk();
+  deskMq.addEventListener("change", applyDesk);
+  onAccessChange(() => renderRibbon());
   setTimeout(syncLock, 0);
 
   /* ------------------------------------------------------------ layout */
@@ -157,6 +303,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       p.tl.style.transform = `scale(${zoom})`;
       p.ov.style.transform = `scale(${zoom})`;
     });
+    updateZoomUi();
   }
 
   function setZoom(z, cx, cy) {
@@ -299,6 +446,15 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     slider.value = String(current + 1);
     bmBtn.innerHTML = isBookmarked(current) ? icon.bookmarkOn : icon.bookmark;
     bmBtn.classList.toggle("hot", isBookmarked(current));
+    if (document.activeElement !== pgInput) pgInput.value = String(current + 1);
+    pgInput.max = String(pageEls.length);
+    pgTotal.textContent = "/ " + pageEls.length;
+    sideNav?.mark(current);
+    const bm = isBookmarked(current);
+    if (bm !== lastBm) {
+      lastBm = bm;
+      renderRibbon();
+    }
   }
 
   scroller.addEventListener(
@@ -314,7 +470,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     i = Math.max(0, Math.min(pageEls.length - 1, i));
     const sr = scroller.getBoundingClientRect();
     const r = pageEls[i].el.getBoundingClientRect();
-    scroller.scrollTop += r.top - sr.top - 64;
+    scroller.scrollTop += r.top - sr.top - (root.classList.contains("desk") ? 12 : 64);
     current = i;
     if (!fromSlider) updateCurrent();
     else {
@@ -332,6 +488,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     else b.push(current), b.sort((x, y) => x - y);
     onMeta?.(docMeta);
     updateCurrent();
+    if (sideTab === "bookmarks") refreshSide();
   }
 
   /* ------------------------------------------------------------ input */
@@ -483,6 +640,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
 
   function setMode(m) {
     mode = m;
+    if (m) rtab = m;
+    else if (rtab === "annot" || rtab === "edit") rtab = "home";
     tool = null;
     pendingImage = null;
     stroke = null;
@@ -504,7 +663,23 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     renderTray();
   }
 
+  function optionNodes() {
+    if (!tool) return [];
+    if (tool === "image") return [h("span", { class: "hint" }, pendingImage ? "Chạm vào trang để đặt ảnh" : "Chọn một ảnh…"), h("button", { class: "chip", onclick: pickImage }, "Chọn ảnh khác")];
+    if (!["pen", "highlight", "underline", "strike", "note"].includes(tool)) return [];
+    const sw = h("div", { class: "swatches" });
+    SWATCHES.forEach(([name, , css], k) => {
+      sw.append(h("button", { class: "sw2" + (opt.color[tool] === k ? " on" : ""), title: name, style: `background:${css}`, onclick: () => { opt.color[tool] = k; renderTray(); } }));
+    });
+    const out = [sw];
+    if (tool === "pen") out.push(rangeCtl("Độ dày", 1, 14, opt.penWidth, (v) => (opt.penWidth = v)));
+    if (tool === "highlight") out.push(rangeCtl("Độ đậm", 20, 100, Math.round(opt.opacity * 100), (v) => (opt.opacity = v / 100)));
+    if (tool === "note") out.push(rangeCtl("Cỡ chữ", 9, 40, opt.noteSize, (v) => (opt.noteSize = v)));
+    return out;
+  }
+
   function renderTray() {
+    renderRibbon();
     root.dataset.tool = tool || "";
     root.dataset.mode = mode || "";
     root.classList.toggle("tool-pen", tool === "pen");
@@ -524,21 +699,9 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     for (const [key, label, ic] of TOOLS[mode]) {
       tray.append(h("button", { class: "tb" + (tool === key ? " on" : ""), onclick: () => setTool(key) }, [h("span", { html: icon[ic] }), label]));
     }
-    const wantColor = ["pen", "highlight", "underline", "strike", "note"].includes(tool);
-    optsRow.classList.toggle("hidden", !tool || (!wantColor && tool !== "image"));
-    if (!tool) return;
-    if (tool === "image") {
-      optsRow.append(h("span", { class: "hint" }, pendingImage ? "Chạm vào trang để đặt ảnh" : "Chọn một ảnh…"), h("button", { class: "chip", onclick: pickImage }, "Chọn ảnh khác"));
-      return;
-    }
-    const sw = h("div", { class: "swatches" });
-    SWATCHES.forEach(([name, , css], k) => {
-      sw.append(h("button", { class: "sw2" + (opt.color[tool] === k ? " on" : ""), title: name, style: `background:${css}`, onclick: () => { opt.color[tool] = k; renderTray(); } }));
-    });
-    optsRow.append(sw);
-    if (tool === "pen") optsRow.append(rangeCtl("Độ dày", 1, 14, opt.penWidth, (v) => (opt.penWidth = v)));
-    if (tool === "highlight") optsRow.append(rangeCtl("Độ đậm", 20, 100, Math.round(opt.opacity * 100), (v) => (opt.opacity = v / 100)));
-    if (tool === "note") optsRow.append(rangeCtl("Cỡ chữ", 9, 40, opt.noteSize, (v) => (opt.noteSize = v)));
+    const nodes = optionNodes();
+    optsRow.classList.toggle("hidden", !nodes.length);
+    optsRow.append(...nodes);
   }
 
   function rangeCtl(label, min, max, val, set) {
@@ -558,6 +721,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     if (r && "canUndo" in r) {
       undoBtn.disabled = !r.canUndo;
       redoBtn.disabled = !r.canRedo;
+      renderRibbon();
     }
   }
 
@@ -580,6 +744,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       });
     }
     pump();
+    if (sideTab === "pages" || sideTab === "outline" || sideTab === "bookmarks") refreshSide();
   }
 
   async function edit(fn, pages) {
@@ -904,15 +1069,26 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     ]);
   }
 
-  function showNav(start) {
+  // Contents / page thumbnails / bookmarks. Used by the bottom sheet (phone) and the docked
+  // side panel (desktop); pick(i) is what happens when a page is chosen.
+  function makeNav(start, pick) {
     let tab = start;
-    const body = h("div");
-    const tabs = h("div", { class: "tabs" });
-    const thumbUrls = [];
-    let closeSheet = () => {};
-    const draw = () => {
+    const body = h("div", { class: "navbody" });
+    const urls = [];
+    let tio = null;
+    const dispose = () => {
+      tio?.disconnect();
+      tio = null;
+      urls.forEach((u) => URL.revokeObjectURL(u));
+      urls.length = 0;
+    };
+    const mark = (cur) => {
+      for (const t of body.querySelectorAll(".thumbs .t")) t.classList.toggle("cur", +t.dataset.i === cur);
+    };
+    const draw = (t) => {
+      tab = t || tab;
+      dispose();
       body.replaceChildren();
-      for (const b of tabs.children) b.classList.toggle("on", b.dataset.m === tab);
       if (tab === "pages") {
         const grid = h("div", { class: "thumbs" });
         const queue = [];
@@ -926,13 +1102,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
             try {
               const jpg = await engine.thumb(+el.dataset.i, 180);
               const url = URL.createObjectURL(new Blob([jpg], { type: "image/jpeg" }));
-              thumbUrls.push(url);
+              urls.push(url);
               el.querySelector(".im").append(h("img", { src: url, alt: "" }));
             } catch (e) {}
           }
           busy = false;
         };
-        const tio = new IntersectionObserver((es) => {
+        tio = new IntersectionObserver((es) => {
           for (const e of es)
             if (e.isIntersecting) {
               tio.unobserve(e.target);
@@ -941,34 +1117,52 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
           runQueue();
         });
         for (let i = 0; i < pageEls.length; i++) {
-          const t = h("div", { class: "t" + (i === current ? " cur" : ""), "data-i": i, onclick: () => { closeSheet(); gotoPage(i); } }, [h("div", { class: "im" }), String(i + 1)]);
-          grid.append(t);
-          tio.observe(t);
+          const el = h("div", { class: "t" + (i === current ? " cur" : ""), "data-i": i, onclick: () => pick(i) }, [h("div", { class: "im" }), String(i + 1)]);
+          grid.append(el);
+          tio.observe(el);
         }
         body.append(grid);
       } else if (tab === "outline") {
         const ol = h("div", { class: "outline" });
         if (!info.outline.length) ol.append(h("p", {}, "Tài liệu này không có mục lục."));
         for (const o of info.outline) {
-          ol.append(h("button", { style: `padding-left:${6 + o.depth * 16}px`, onclick: () => { closeSheet(); if (o.page >= 0) gotoPage(o.page); } }, [o.title || "(không tên)", o.page >= 0 ? h("span", {}, String(o.page + 1)) : null]));
+          ol.append(h("button", { style: `padding-left:${6 + o.depth * 16}px`, onclick: () => { if (o.page >= 0) pick(o.page); } }, [o.title || "(không tên)", o.page >= 0 ? h("span", {}, String(o.page + 1)) : null]));
         }
         body.append(ol);
       } else {
         const ol = h("div", { class: "outline" });
         const bms = (docMeta.bookmarks || []).filter((i) => i < pageEls.length);
         if (!bms.length) ol.append(h("p", {}, "Chưa có dấu trang. Bấm biểu tượng dấu trang ở thanh trên để đánh dấu trang đang xem."));
-        for (const i of bms) ol.append(h("button", { onclick: () => { closeSheet(); gotoPage(i); } }, ["Trang " + (i + 1), h("span", {}, "›")]));
+        for (const i of bms) ol.append(h("button", { onclick: () => pick(i) }, ["Trang " + (i + 1), h("span", {}, "›")]));
         body.append(ol);
       }
     };
+    draw();
+    return { body, draw, mark, dispose, get tab() { return tab; } };
+  }
+
+  function showNav(start) {
+    let nav = null;
+    let closeSheet = () => {};
     closeSheet = sheet(
       () => {
-        for (const [m, label] of [["outline", "Mục lục"], ["pages", "Trang"], ["bookmarks", "Dấu trang"]]) tabs.append(h("button", { class: "chip", "data-m": m, onclick: () => { tab = m; draw(); } }, label));
+        nav = makeNav(start, (i) => {
+          closeSheet();
+          gotoPage(i);
+        });
+        const tabs = h("div", { class: "tabs" });
+        for (const [m, label] of [["outline", "Mục lục"], ["pages", "Trang"], ["bookmarks", "Dấu trang"]]) {
+          tabs.append(
+            h("button", { class: "chip" + (m === start ? " on" : ""), "data-m": m, onclick: () => {
+              nav.draw(m);
+              for (const b of tabs.children) b.classList.toggle("on", b.dataset.m === m);
+            } }, label)
+          );
+        }
         const goto = h("input", { class: "field", type: "number", min: 1, max: pageEls.length, placeholder: `Đi tới trang (1–${pageEls.length})`, onkeydown: (e) => { if (e.key === "Enter" && goto.value) { closeSheet(); gotoPage(+goto.value - 1); } } });
-        draw();
-        return [h("h2", {}, start === "pages" ? "Trang" : "Mục lục"), goto, tabs, body];
+        return [h("h2", {}, start === "pages" ? "Trang" : "Mục lục"), goto, tabs, nav.body];
       },
-      { onClose: () => thumbUrls.forEach((u) => URL.revokeObjectURL(u)) }
+      { onClose: () => nav && nav.dispose() }
     );
   }
 
@@ -1144,6 +1338,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     mode = null;
     tool = null;
     title.textContent = meta.name.replace(/\.pdf$/i, "");
+    docTabTitle.textContent = meta.name.replace(/\.pdf$/i, "");
+    rtab = "home";
     root.classList.remove("hidden", "chrome-off");
     findBar.classList.add("hidden");
     setUndo(pdfInfo);
@@ -1155,10 +1351,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     scroller.scrollLeft = 0;
     current = 0;
     updateCurrent();
+    refreshSide();
     pump();
   }
 
   function hide() {
+    sideNav?.dispose();
+    sideNav = null;
     root.classList.add("hidden");
     renderGen++;
     for (const p of pageEls) io.unobserve(p.el);
