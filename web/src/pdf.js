@@ -57,6 +57,18 @@ export class PdfEngine {
   stamp(page, rect, image) {
     return this.call("stamp", { page, rect, image }, [image]);
   }
+  sticky(page, x, y, text, color) {
+    return this.call("sticky", { page, x, y, text, color });
+  }
+  shape(page, kind, o) {
+    return this.call("shape", { page, kind, ...o });
+  }
+  annots() {
+    return this.call("annots", {});
+  }
+  saveProtected(password) {
+    return this.call("saveProtected", { password });
+  }
   link(page, rect, uri) {
     return this.call("link", { page, rect, uri });
   }

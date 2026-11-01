@@ -127,7 +127,7 @@ const handlers = {
   },
 
   markup({ page, quads, kind, color, opacity }) {
-    const type = kind === "underline" ? "Underline" : kind === "strike" ? "StrikeOut" : "Highlight";
+    const type = kind === "underline" ? "Underline" : kind === "strike" ? "StrikeOut" : kind === "squiggly" ? "Squiggly" : "Highlight";
     edit("Markup", (pdf) => {
       const a = pdf.loadPage(page).createAnnotation(type);
       a.setColor(color || [1, 0.85, 0.2]);
@@ -173,6 +173,68 @@ const handlers = {
       a.update();
     });
     return undoState();
+  },
+
+  sticky({ page, x, y, text, color }) {
+    edit("Note", (pdf) => {
+      const a = pdf.loadPage(page).createAnnotation("Text");
+      a.setRect([x, y, x + 20, y + 20]);
+      a.setContents(text);
+      a.setColor(color || [1, 0.8, 0.2]);
+      try {
+        a.setAuthor("H2X Reader");
+      } catch (e) {}
+      a.update();
+    });
+    return undoState();
+  },
+
+  shape({ page, kind, rect, p1, p2, color, width }) {
+    edit("Shape", (pdf) => {
+      const pg = pdf.loadPage(page);
+      let a;
+      if (kind === "line" || kind === "arrow") {
+        a = pg.createAnnotation("Line");
+        a.setLine(p1, p2);
+        if (kind === "arrow") {
+          try {
+            a.setLineEndingStyles("None", "OpenArrow");
+          } catch (e) {}
+        }
+      } else {
+        a = pg.createAnnotation(kind === "ellipse" ? "Circle" : "Square");
+        a.setRect(rect);
+      }
+      a.setColor(color || [0.9, 0.12, 0.12]);
+      a.setBorderWidth(width || 2);
+      a.update();
+    });
+    return undoState();
+  },
+
+  annots() {
+    const out = [];
+    const n = doc.countPages();
+    for (let i = 0; i < n; i++) {
+      for (const a of doc.loadPage(i).getAnnotations()) {
+        const t = a.getType();
+        if (t === "Link" || t === "Popup" || t === "Widget") continue;
+        let text = "";
+        try {
+          text = a.getContents() || "";
+        } catch (e) {}
+        out.push({ page: i, type: t, text, y: a.getBounds()[1] });
+      }
+    }
+    return out;
+  },
+
+  saveProtected({ password }) {
+    const pdf = doc.asPDF();
+    const buf = pdf.saveToBuffer("compress,encrypt=aes-256,user-password=" + password + ",owner-password=" + password);
+    const bytes = new Uint8Array(buf.asUint8Array ? buf.asUint8Array() : buf);
+    const copy = bytes.slice();
+    return { result: copy.buffer, transfer: [copy.buffer] };
   },
 
   link({ page, rect, uri }) {

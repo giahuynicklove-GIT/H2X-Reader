@@ -52,8 +52,12 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   let mode = null; // null | "annot" | "edit"
   let tool = null;
   let pendingImage = null;
+  let snapOn = false;
+  let night = false;
   let stroke = null;
-  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, note: 0 }, penWidth: 3, opacity: 1, noteSize: 14 };
+  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, squiggly: 1, note: 0, shape: 1, sticky: 3 }, penWidth: 3, opacity: 1, noteSize: 14, shape: "rect", shapeWidth: 2, stamp: 0 };
+  const STAMPS = [["ĐÃ DUYỆT", "#1f9d55"], ["TỪ CHỐI", "#d62828"], ["NHÁP", "#2673f2"], ["BẢO MẬT", "#d62828"], ["ĐÃ GỬI", "#ff6a00"]];
+  const SHAPES = [["rect", "Chữ nhật"], ["ellipse", "Elip"], ["line", "Đường thẳng"], ["arrow", "Mũi tên"]];
   const near = new Set();
   const coarse = matchMedia("(pointer: coarse)").matches;
   const dpr = () => Math.min(window.devicePixelRatio || 1, 3);
@@ -149,15 +153,15 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   def("library", ic.folder, "Thư viện", () => back());
   def("save", ic.save, "Lưu PDF", () => download());
   def("close", ic.close, "Đóng tài liệu", () => back());
-  devc("print", ic.print, "In");
+  def("print", ic.print, "In", () => printDoc());
   def("settings", ic.settings, "Cài đặt", () => showSettings({ onAccount: () => showAccount() }));
   def("account", ic.account, "Tài khoản GHM", () => showAccount());
   def("undo", ic.undo, "Hoàn tác", () => stepHistory("undo"), { off: () => undoBtn.disabled });
   def("redo", ic.redo, "Làm lại", () => stepHistory("redo"), { off: () => redoBtn.disabled });
   def("hand", ic.hand, "Bàn tay", () => setPtr("hand"), { on: () => ptr === "hand" && !tool });
   def("select", ic.select, "Chọn văn bản", () => setPtr("select"), { on: () => ptr === "select" && !tool });
-  devc("snapshot", ic.snapshot, "Chụp vùng");
-  devc("clipboard", ic.clipboard, "Bộ nhớ tạm");
+  def("snapshot", ic.snapshot, "Chụp vùng", () => toggleSnap(), { on: () => snapOn });
+  def("clipboard", ic.clipboard, "Sao chép", () => copySelection());
   def("zoomin", ic.zoom_plus, "Phóng to", () => zoomBy(1.25));
   def("zoomout", ic.zoom_minus, "Thu nhỏ", () => zoomBy(1 / 1.25));
   def("fitw", ic.fit_width, "Vừa ngang", () => setZoom(fitZoom()));
@@ -171,36 +175,35 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   tdef("highlight", "annot", "highlight", ic.highlight, "Tô sáng");
   tdef("underline", "annot", "underline", ic.underline, "Gạch chân");
   tdef("strike", "annot", "strike", ic.strikeout, "Gạch ngang");
-  devc("squiggly", ic.squiggly, "Gạch lượn sóng");
+  tdef("squiggly", "annot", "squiggly", ic.squiggly, "Gạch lượn sóng");
   tdef("typewriter", "annot", "note", ic.typewriter, "Chèn chữ");
-  devc("stickynote", ic.note, "Ghi chú dán");
+  tdef("stickynote", "annot", "sticky", ic.note, "Ghi chú dán");
   devc("callout", ic.callout, "Chú thích có đường chỉ");
   devc("textbox", ic.textbox, "Khung văn bản");
   tdef("pen", "annot", "pen", ic.pen, "Bút vẽ");
-  devc("shapes", ic.shapes, "Hình khối");
-  devc("stamp", ic.stamp, "Con dấu");
+  tdef("shapes", "annot", "shape", ic.shapes, "Hình khối");
+  tdef("stamp", "annot", "stamp", ic.stamp, "Con dấu");
   devc("measure", ic.measure, "Đo đạc");
   tdef("link", "annot", "link", ic.link, "Liên kết");
   devc("attach", ic.attachment, "Đính kèm tệp");
   devc("avmedia", ic.audiovideo, "Âm thanh & video");
-  devc("fillsign", ic.fillsign, "Điền & ký");
+  def("fillsign", ic.fillsign, "Điền & ký", gated("Chú thích", () => openSignPad()));
   tdef("image", "edit", "image", ic.imageannot, "Ảnh");
   tdef("rotL", "edit", "rotL", ic.rotateL, "Xoay trái");
   tdef("rotR", "edit", "rotR", ic.rotateR, "Xoay phải");
   tdef("delPage", "edit", "delPage", ic.trash, "Xóa trang");
   devc("crop", ic.crop, "Cắt trang");
   devc("ocr", ic.ocr, "Nhận dạng chữ (OCR)");
-  devc("vsingle", ic.view_single, "Một trang");
+  def("vsingle", ic.view_single, "Một trang", () => setViewMode("single"), { on: () => viewMode === "single" });
   def("vcont", ic.view_continuous, "Cuộn liên tục", () => setViewMode("cont"), { on: () => viewMode === "cont" });
-  devc("vfacing", ic.view_facing, "Hai trang");
+  def("vfacing", ic.view_facing, "Hai trang", () => setViewMode("pair"), { on: () => viewMode === "pair" });
   def("vface", ic.view_facing_continuous, "Hai trang liên tục", () => setViewMode("facing"), { on: () => viewMode === "facing" });
-  devc("night", ic.moon, "Chế độ ban đêm");
+  def("night", ic.moon, "Chế độ ban đêm", () => toggleNight(), { on: () => night });
   devc("formfill", ic.form, "Điền biểu mẫu");
   devc("formtext", ic.textfield, "Ô văn bản");
-  devc("password", ic.sb_security, "Đặt mật khẩu");
+  def("password", ic.sb_security, "Đặt mật khẩu", gated("Bảo vệ", () => askPassword()));
   devc("digsign", ic.sb_signature, "Chữ ký số");
-  devc("mail", ic.share, "Gửi email");
-  devc("sharelink", ic.link, "Chia sẻ liên kết");
+  def("share", ic.share, "Chia sẻ tệp", () => shareFile());
   def("keys", ic.keyboard, "Phím tắt", () => showShortcuts());
   def("about", ic.info, "Giới thiệu", () => showAbout());
 
@@ -223,7 +226,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     view: [["hand", "select"], ["zoomin", "zoomout", "fitw", "fitp"], ["vsingle", "vcont", "vfacing", "vface"], ["rotview", "reflow", "night"], ["present", "fullscreen"]],
     form: [["formfill", "formtext"]],
     protect: [["password", "digsign"]],
-    share: [["save", "mail", "sharelink"]],
+    share: [["save", "share", "print"]],
     help: [["keys", "about"]],
   };
 
@@ -266,7 +269,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   const desktop = h("div", { class: "desktop" }, [h("div", { class: "dtop" }, [libBtn, h("div", { class: "dchip", title: "" }, docTabTitle), ribbonTabs, h("div", { class: "grow" }), quick, tellWrap]), ribbonPanel]);
 
   const rbtn = (c) =>
-    h("button", { class: "rbtn" + (c.on?.() ? " on" : "") + (c.dev ? " dev" : ""), disabled: c.off?.(), title: c.l, onclick: c.run }, [h("span", { html: typeof c.i === "function" ? c.i() : c.i }), h("span", { class: "rl" }, c.l)]);
+    h("button", { class: "rbtn" + (c.on?.() ? " on" : "") + (c.dev ? " dev" : ""), disabled: c.off?.(), title: c.l, onpointerdown: (e) => e.preventDefault(), onclick: c.run }, [h("span", { html: typeof c.i === "function" ? c.i() : c.i }), h("span", { class: "rl" }, c.l)]);
   const qbtn = (c) => h("button", { class: "qb", disabled: c.off?.(), title: c.l, "aria-label": c.l, html: c.i, onclick: c.run });
 
   function deskTab(k) {
@@ -306,7 +309,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   const SIDE = [
     ["bookmark", ic.sb_bookmark, "Mục lục & dấu trang", true],
     ["pages", ic.sb_pages, "Trang", true],
-    ["comments", ic.sb_comments, "Bình luận"],
+    ["comments", ic.sb_comments, "Bình luận", true],
     ["layers", ic.sb_layers, "Lớp"],
     ["attachments", ic.sb_attachments, "Tệp đính kèm"],
     ["security", ic.sb_security, "Bảo mật"],
@@ -341,6 +344,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       sidePanel.append(h("div", { class: "spdev" }, [h("span", { html: ico }), "Đang phát triển chức năng này"]));
       return;
     }
+    if (sideTab === "comments") return drawComments();
     sideNav = makeNav(sideTab === "pages" ? "pages" : sideSub, (i) => gotoPage(i));
     if (sideTab === "bookmark") {
       const tabs = h("div", { class: "sptabs" });
@@ -391,10 +395,10 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   const statusRight = h("div", { class: "sright" });
   const deskStatus = h("div", { class: "deskstatus" }, [
     sb(ic.first, "Trang đầu", () => gotoPage(0)),
-    sb(ic.prev, "Trang trước", () => gotoPage(current - 1)),
+    sb(ic.prev, "Trang trước", () => stepPage(-1)),
     pgInput,
     pgTotal,
-    sb(ic.next, "Trang sau", () => gotoPage(current + 1)),
+    sb(ic.next, "Trang sau", () => stepPage(1)),
     sb(ic.last, "Trang cuối", () => gotoPage(pageEls.length - 1)),
     h("div", { class: "grow" }),
     statusRight,
@@ -421,7 +425,33 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     zRange.value = String(pct);
     if (document.activeElement !== zPct) zPct.value = pct + "%";
   }
-  const cols = () => (viewMode === "facing" ? 2 : 1);
+  const cols = () => (viewMode === "facing" || viewMode === "pair" ? 2 : 1);
+  const contMode = () => viewMode === "cont" || viewMode === "facing";
+  // single / pair view show only the current page (or spread); the rest stay hidden
+  function applyVisibility() {
+    const a = viewMode === "pair" ? current - (current % 2) : current;
+    pageEls.forEach((p, i) => {
+      p.el.style.display = contMode() || i === a || (viewMode === "pair" && i === a + 1) ? "" : "none";
+    });
+  }
+  function stepPage(d) {
+    gotoPage(viewMode === "pair" ? current - (current % 2) + 2 * d : current + d);
+  }
+  let flipLock = 0;
+  function edgeFlip(e) {
+    const now = Date.now();
+    if (now < flipLock) return;
+    const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2;
+    const atTop = scroller.scrollTop <= 0;
+    if (e.deltaY > 0 && atEnd && current + (viewMode === "pair" ? 2 : 1) < pageEls.length) {
+      flipLock = now + 400;
+      stepPage(1);
+    } else if (e.deltaY < 0 && atTop && current > 0) {
+      flipLock = now + 400;
+      stepPage(-1);
+      scroller.scrollTop = scroller.scrollHeight;
+    }
+  }
   function fitPageZoom() {
     const maxW = Math.max(...info.pages.map((p) => p.w));
     const maxH = Math.max(...info.pages.map((p) => p.h));
@@ -430,6 +460,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
 
   function setPtr(p) {
     ptr = p;
+    snapOn = false;
     if (tool) {
       tool = null;
       renderTray();
@@ -442,9 +473,10 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   function setViewMode(m) {
     if (m === viewMode) return;
     viewMode = m;
-    pagesBox.classList.toggle("two", m === "facing");
+    pagesBox.classList.toggle("two", m === "facing" || m === "pair");
     if (info) {
       const keep = current;
+      applyVisibility();
       zoom = fitZoom();
       applyZoomLayout();
       requestAnimationFrame(() => {
@@ -513,6 +545,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     if (!deskMq.matches && viewMode !== "cont") {
       viewMode = "cont";
       pagesBox.classList.remove("two");
+      applyVisibility();
     }
     if (was !== deskMq.matches && info) {
       setTimeout(() => {
@@ -555,6 +588,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       return { el, canvas, tl, ov, rendered: null, textDone: false };
     });
     slider.max = String(Math.max(1, pageEls.length));
+    applyVisibility();
   }
 
   function applyZoomLayout() {
@@ -696,7 +730,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     const sr = scroller.getBoundingClientRect();
     const mid = sr.top + sr.height * 0.4;
     let best = current;
-    for (let i = 0; i < pageEls.length; i++) {
+    for (let i = 0; i < pageEls.length && contMode(); i++) {
       const r = pageEls[i].el.getBoundingClientRect();
       if (r.bottom > mid) {
         best = i;
@@ -730,6 +764,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
 
   function gotoPage(i, fromSlider) {
     i = Math.max(0, Math.min(pageEls.length - 1, i));
+    if (!contMode()) {
+      current = i;
+      applyVisibility();
+      scroller.scrollTop = 0;
+      updateCurrent();
+      return;
+    }
     const sr = scroller.getBoundingClientRect();
     const r = pageEls[i].el.getBoundingClientRect();
     scroller.scrollTop += r.top - sr.top - (root.classList.contains("desk") ? 12 : 64);
@@ -757,7 +798,10 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   scroller.addEventListener(
     "wheel",
     (e) => {
-      if (!e.ctrlKey) return;
+      if (!e.ctrlKey) {
+        if (!contMode() && root.classList.contains("desk")) edgeFlip(e);
+        return;
+      }
       e.preventDefault();
       const r = scroller.getBoundingClientRect();
       zoomBy(Math.exp(-e.deltaY * 0.01), e.clientX - r.left, e.clientY - r.top);
@@ -902,6 +946,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
 
   function setMode(m) {
     mode = m;
+    snapOn = false;
     if (m) rtab = m;
     else if (rtab === "annot" || rtab === "edit") rtab = "home";
     tool = null;
@@ -929,16 +974,34 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     if (!tool) return [];
     if (tool === "image") return [h("span", { class: "hint" }, pendingImage ? "Chạm vào trang để đặt ảnh" : "Chọn một ảnh…"), h("button", { class: "chip", onclick: pickImage }, "Chọn ảnh khác")];
     if (tool === "link") return [h("span", { class: "hint" }, "Kéo chọn vùng trên trang để gắn liên kết")];
-    if (!["pen", "highlight", "underline", "strike", "note"].includes(tool)) return [];
-    const sw = h("div", { class: "swatches" });
-    SWATCHES.forEach(([name, , css], k) => {
-      sw.append(h("button", { class: "sw2" + (opt.color[tool] === k ? " on" : ""), title: name, style: `background:${css}`, onclick: () => { opt.color[tool] = k; renderTray(); } }));
-    });
-    const out = [sw];
+    if (tool === "stamp") {
+      return [
+        h("div", { class: "swatches" }, STAMPS.map(([label, css], k) => h("button", { class: "chip" + (opt.stamp === k ? " on" : ""), style: `border-color:${css}`, onclick: () => { opt.stamp = k; renderTray(); } }, label))),
+        h("span", { class: "hint" }, "Chạm vào trang để đóng dấu"),
+      ];
+    }
+    if (tool === "sticky") return [swatchRow("sticky"), h("span", { class: "hint" }, "Chạm vào trang để đặt ghi chú")];
+    if (tool === "shape") {
+      return [
+        h("div", { class: "swatches" }, SHAPES.map(([k, label]) => h("button", { class: "chip" + (opt.shape === k ? " on" : ""), onclick: () => { opt.shape = k; renderTray(); } }, label))),
+        swatchRow("shape"),
+        rangeCtl("Độ dày", 1, 12, opt.shapeWidth, (v) => (opt.shapeWidth = v)),
+      ];
+    }
+    if (!["pen", "highlight", "underline", "strike", "squiggly", "note"].includes(tool)) return [];
+    const out = [swatchRow(tool)];
     if (tool === "pen") out.push(rangeCtl("Độ dày", 1, 14, opt.penWidth, (v) => (opt.penWidth = v)));
     if (tool === "highlight") out.push(rangeCtl("Độ đậm", 20, 100, Math.round(opt.opacity * 100), (v) => (opt.opacity = v / 100)));
     if (tool === "note") out.push(rangeCtl("Cỡ chữ", 9, 40, opt.noteSize, (v) => (opt.noteSize = v)));
     return out;
+  }
+
+  function swatchRow(t) {
+    const sw = h("div", { class: "swatches" });
+    SWATCHES.forEach(([name, , css], k) => {
+      sw.append(h("button", { class: "sw2" + (opt.color[t] === k ? " on" : ""), title: name, style: `background:${css}`, onclick: () => { opt.color[t] = k; renderTray(); } }));
+    });
+    return sw;
   }
 
   function renderTray() {
@@ -946,10 +1009,10 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     root.dataset.tool = tool || "";
     root.dataset.mode = mode || "";
     root.classList.toggle("tool-pen", tool === "pen");
-    root.classList.toggle("tool-place", tool === "note" || tool === "image");
-    root.classList.toggle("tool-link", tool === "link");
-    root.classList.toggle("hand", ptr === "hand" && !tool);
-    root.classList.toggle("tool-markup", tool === "highlight" || tool === "underline" || tool === "strike");
+    root.classList.toggle("tool-place", tool === "note" || tool === "image" || tool === "sticky" || tool === "stamp");
+    root.classList.toggle("tool-link", tool === "link" || tool === "shape" || snapOn);
+    root.classList.toggle("hand", ptr === "hand" && !tool && !snapOn);
+    root.classList.toggle("tool-markup", tool === "highlight" || tool === "underline" || tool === "strike" || tool === "squiggly");
     doneBtn.classList.toggle("hidden", !mode);
     backBtn.classList.toggle("hidden", !!mode);
     bAnnot.classList.toggle("on", mode === "annot");
@@ -1020,6 +1083,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       if (r && r.pages) applyInfo(r);
       else for (const i of pages || []) invalidate(i, false);
       pump();
+      if (sideTab === "comments") drawComments();
       return true;
     } catch (e) {
       console.error(e);
@@ -1089,6 +1153,16 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   }
 
   pagesBox.addEventListener("pointerdown", (e) => {
+    if (snapOn) {
+      const pe = e.target.closest(".page");
+      if (!pe) return;
+      e.preventDefault();
+      pe.setPointerCapture(e.pointerId);
+      const box = h("div", { class: "lkbox" });
+      pe.append(box);
+      stroke = { i: +pe.dataset.i, pe, link: true, kind: "snap", p0: ptOf(e, pe), box, id: e.pointerId };
+      return;
+    }
     if (!mode || !tool) return;
     const pe = e.target.closest(".page");
     if (!pe) return;
@@ -1098,14 +1172,14 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       pe.setPointerCapture(e.pointerId);
       stroke = { i, pe, pts: [ptOf(e, pe)], canvas: drawCanvas(pe), id: e.pointerId };
       paintStroke();
-    } else if (tool === "note" || tool === "image") {
+    } else if (tool === "note" || tool === "image" || tool === "sticky" || tool === "stamp") {
       stroke = { i, pe, place: true, x: e.clientX, y: e.clientY, id: e.pointerId };
-    } else if (tool === "link") {
+    } else if (tool === "link" || tool === "shape") {
       e.preventDefault();
       pe.setPointerCapture(e.pointerId);
       const box = h("div", { class: "lkbox" });
       pe.append(box);
-      stroke = { i, pe, link: true, p0: ptOf(e, pe), box, id: e.pointerId };
+      stroke = { i, pe, link: true, kind: tool, p0: ptOf(e, pe), box, id: e.pointerId };
     }
   });
 
@@ -1143,14 +1217,21 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     const s = stroke;
     stroke = null;
     if (s.link) {
-      const r = linkRect(s, ptOf(e, s.pe));
-      if (r[2] - r[0] < 6 || r[3] - r[1] < 6) return s.box.remove();
+      const p = ptOf(e, s.pe);
+      const r = linkRect(s, p);
+      const line = s.kind === "shape" && (opt.shape === "line" || opt.shape === "arrow");
+      if (line ? Math.hypot(r[2] - r[0], r[3] - r[1]) < 6 : r[2] - r[0] < 6 || r[3] - r[1] < 6) return s.box.remove();
+      if (s.kind === "snap") return doSnap(s, r);
+      if (s.kind === "shape") return doShape(s, r, p);
       return askLink(s.i, s.box, r);
     }
     if (s.place) {
       if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return; // it was a scroll, not a tap
       const [x, y] = ptOf(e, s.pe);
-      return tool === "note" ? placeNote(s.i, x, y) : placeImage(s.i, x, y);
+      if (tool === "note") return placeNote(s.i, x, y);
+      if (tool === "sticky") return placeSticky(s.i, x, y);
+      if (tool === "stamp") return placeStamp(s.i, x, y);
+      return placeImage(s.i, x, y);
     }
     const pts = s.pts.length === 1 ? [s.pts[0], [s.pts[0][0] + 0.1, s.pts[0][1]]] : s.pts;
     const ok = await edit(() => engine.ink(s.i, [pts], colorOf("pen"), opt.penWidth, 1), [s.i]);
@@ -1231,12 +1312,312 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     if (!pendingImage) return pickImage();
     const { buf, w, h: ih } = pendingImage;
     const pg = info.pages[i];
-    const W = Math.min(180, pg.w * 0.6);
+    const W = Math.min(pendingImage.sig ? 130 : 180, pg.w * 0.6);
     const H = (W * ih) / w;
     const x0 = Math.max(2, Math.min(pg.w - W - 2, x - W / 2));
     const y0 = Math.max(2, Math.min(pg.h - H - 2, y - H / 2));
     const copy = buf.slice(0);
     await edit(() => engine.stamp(i, [x0, y0, x0 + W, y0 + H], copy), [i]);
+  }
+
+  /* ------------------------------------------------ extra tools (desktop ribbon) */
+  const clampPt = (p, pg) => [Math.max(0, Math.min(pg.w, p[0])), Math.max(0, Math.min(pg.h, p[1]))];
+
+  function saveAs(buf, suffix) {
+    const blob = new Blob([buf], { type: "application/pdf" });
+    const a = h("a", { href: URL.createObjectURL(blob), download: (docMeta.name || "document").replace(/\.pdf$/i, "") + suffix + ".pdf" });
+    document.body.append(a);
+    a.click();
+    setTimeout(() => {
+      URL.revokeObjectURL(a.href);
+      a.remove();
+    }, 4000);
+  }
+
+  function toggleSnap() {
+    const was = snapOn;
+    if (mode) setMode(null);
+    tool = null;
+    snapOn = !was;
+    renderTray();
+    if (snapOn) toast("Kéo chọn vùng trên trang cần chụp");
+  }
+
+  async function doSnap(s, r) {
+    s.box.remove();
+    snapOn = false;
+    renderTray();
+    const c = pageEls[s.i] && pageEls[s.i].canvas;
+    const pg = info.pages[s.i];
+    if (!c || !c.width) return toast("Trang chưa hiển thị xong, hãy thử lại");
+    const k = c.width / pg.w;
+    const out = document.createElement("canvas");
+    out.width = Math.max(1, Math.round((r[2] - r[0]) * k));
+    out.height = Math.max(1, Math.round((r[3] - r[1]) * k));
+    out.getContext("2d").drawImage(c, r[0] * k, r[1] * k, out.width, out.height, 0, 0, out.width, out.height);
+    const blob = await new Promise((res) => out.toBlob(res, "image/png"));
+    const url = URL.createObjectURL(blob);
+    sheet(
+      (close) => [
+        h("h2", {}, "Ảnh đã chụp"),
+        h("img", { class: "snapimg", src: url, alt: "" }),
+        h("button", { class: "pill", onclick: async () => {
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+            toast("Đã sao chép ảnh");
+          } catch (e) {
+            toast("Trình duyệt không cho sao chép ảnh, hãy dùng Tải ảnh PNG");
+          }
+        } }, "Sao chép ảnh"),
+        h("button", { class: "pill ghost", onclick: () => {
+          const a = h("a", { href: url, download: `H2X-trang-${s.i + 1}.png` });
+          document.body.append(a);
+          a.click();
+          a.remove();
+        } }, "Tải ảnh PNG"),
+        h("button", { class: "pill ghost", onclick: close }, "Đóng"),
+      ],
+      { onClose: () => setTimeout(() => URL.revokeObjectURL(url), 1000) }
+    );
+  }
+
+  async function doShape(s, r, p) {
+    const pg = info.pages[s.i];
+    const kind = opt.shape;
+    const color = colorOf("shape");
+    const width = opt.shapeWidth;
+    const o = kind === "line" || kind === "arrow" ? { p1: s.p0, p2: clampPt(p, pg), color, width } : { rect: r, color, width };
+    await edit(() => engine.shape(s.i, kind, o), [s.i]);
+    s.box.remove();
+  }
+
+  function placeSticky(i, x, y) {
+    const ta = h("textarea", { class: "field ta", rows: 4, placeholder: "Nội dung ghi chú…" });
+    sheet((close) => [
+      h("h2", {}, "Ghi chú dán"),
+      ta,
+      h("button", { class: "pill", onclick: async () => {
+        const text = ta.value.trim();
+        close();
+        if (!text) return;
+        const pg = info.pages[i];
+        await edit(() => engine.sticky(i, Math.max(2, Math.min(pg.w - 22, x)), Math.max(2, Math.min(pg.h - 22, y)), text, colorOf("sticky")), [i]);
+      } }, "Thêm ghi chú"),
+      h("button", { class: "pill ghost", onclick: close }, "Hủy"),
+    ]);
+    setTimeout(() => ta.focus(), 80);
+  }
+
+  async function placeStamp(i, x, y) {
+    const [label, css] = STAMPS[opt.stamp];
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d");
+    const font = "700 44px Montserrat, Arial, sans-serif";
+    ctx.font = font;
+    c.width = Math.ceil(ctx.measureText(label).width) + 64;
+    c.height = 112;
+    ctx.font = font;
+    ctx.fillStyle = css;
+    ctx.strokeStyle = css;
+    ctx.lineWidth = 6;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.beginPath();
+    ctx.roundRect(4, 4, c.width - 8, c.height - 8, 14);
+    ctx.stroke();
+    ctx.fillText(label, c.width / 2, c.height / 2 + 3);
+    const blob = await new Promise((res) => c.toBlob(res, "image/png"));
+    const buf = await blob.arrayBuffer();
+    const pg = info.pages[i];
+    const W = Math.min(170, pg.w * 0.5);
+    const H = (W * c.height) / c.width;
+    const x0 = Math.max(2, Math.min(pg.w - W - 2, x - W / 2));
+    const y0 = Math.max(2, Math.min(pg.h - H - 2, y - H / 2));
+    await edit(() => engine.stamp(i, [x0, y0, x0 + W, y0 + H], buf), [i]);
+  }
+
+  function openSignPad() {
+    const cv = h("canvas", { class: "signpad", width: 560, height: 220 });
+    const ctx = cv.getContext("2d");
+    ctx.lineWidth = 4;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.strokeStyle = "#101a4a";
+    let drawing = false;
+    let last = null;
+    let bb = null;
+    const pos = (e) => {
+      const r = cv.getBoundingClientRect();
+      return [((e.clientX - r.left) * cv.width) / r.width, ((e.clientY - r.top) * cv.height) / r.height];
+    };
+    const grow = (p) => {
+      bb = bb ? [Math.min(bb[0], p[0]), Math.min(bb[1], p[1]), Math.max(bb[2], p[0]), Math.max(bb[3], p[1])] : [p[0], p[1], p[0], p[1]];
+    };
+    cv.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      cv.setPointerCapture(e.pointerId);
+      drawing = true;
+      last = pos(e);
+      grow(last);
+      ctx.beginPath();
+      ctx.moveTo(last[0], last[1]);
+      ctx.lineTo(last[0] + 0.1, last[1]);
+      ctx.stroke();
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (!drawing) return;
+      const p = pos(e);
+      grow(p);
+      ctx.beginPath();
+      ctx.moveTo(last[0], last[1]);
+      ctx.lineTo(p[0], p[1]);
+      ctx.stroke();
+      last = p;
+    });
+    const up = () => (drawing = false);
+    cv.addEventListener("pointerup", up);
+    cv.addEventListener("pointercancel", up);
+    sheet((close) => [
+      h("h2", {}, "Chữ ký"),
+      h("p", {}, "Dùng chuột hoặc ngón tay ký vào ô bên dưới."),
+      cv,
+      h("button", { class: "pill", onclick: async () => {
+        if (!bb) return toast("Hãy ký vào ô trước");
+        const pad = 10;
+        const x0 = Math.max(0, Math.floor(bb[0] - pad));
+        const y0 = Math.max(0, Math.floor(bb[1] - pad));
+        const w = Math.min(cv.width - x0, Math.ceil(bb[2] - bb[0] + pad * 2));
+        const hh = Math.min(cv.height - y0, Math.ceil(bb[3] - bb[1] + pad * 2));
+        const out = document.createElement("canvas");
+        out.width = w;
+        out.height = hh;
+        out.getContext("2d").drawImage(cv, x0, y0, w, hh, 0, 0, w, hh);
+        const blob = await new Promise((res) => out.toBlob(res, "image/png"));
+        const buf = await blob.arrayBuffer();
+        close();
+        if (mode !== "annot") setMode("annot");
+        tool = "image";
+        pendingImage = { buf, w, h: hh, sig: true };
+        renderTray();
+        toast("Chạm vào trang để đặt chữ ký");
+      } }, "Chèn chữ ký"),
+      h("button", { class: "pill ghost", onclick: () => {
+        ctx.clearRect(0, 0, cv.width, cv.height);
+        bb = null;
+      } }, "Xóa"),
+      h("button", { class: "pill ghost", onclick: close }, "Hủy"),
+    ]);
+  }
+
+  function copySelection() {
+    const t = (getSelection() || "").toString().trim();
+    if (!t) return toast("Hãy bôi chọn văn bản trước");
+    navigator.clipboard.writeText(t).then(
+      () => toast("Đã sao chép văn bản"),
+      () => toast("Trình duyệt không cho sao chép")
+    );
+  }
+
+  async function printDoc() {
+    try {
+      const buf = await engine.save();
+      const url = URL.createObjectURL(new Blob([buf], { type: "application/pdf" }));
+      const f = h("iframe", { style: "position:fixed;right:0;bottom:0;width:0;height:0;border:0", src: url });
+      f.addEventListener("load", () => {
+        try {
+          f.contentWindow.focus();
+          f.contentWindow.print();
+        } catch (e) {
+          window.open(url);
+        }
+      });
+      document.body.append(f);
+      setTimeout(() => {
+        f.remove();
+        URL.revokeObjectURL(url);
+      }, 180000);
+    } catch (e) {
+      toast("Không in được: " + e.message);
+    }
+  }
+
+  function toggleNight() {
+    night = !night;
+    root.classList.toggle("night", night);
+    renderRibbon();
+  }
+
+  function askPassword() {
+    const a = h("input", { class: "field", type: "password", placeholder: "Mật khẩu", autocomplete: "new-password" });
+    const b = h("input", { class: "field", type: "password", placeholder: "Nhập lại mật khẩu", autocomplete: "new-password" });
+    sheet((close) => [
+      h("h2", {}, "Đặt mật khẩu"),
+      h("p", {}, "Lưu ra một bản PDF mới được khóa bằng mật khẩu (AES-256). Bản đang mở không thay đổi."),
+      a,
+      b,
+      h("button", { class: "pill", onclick: async () => {
+        if (a.value.length < 4) return toast("Mật khẩu cần ít nhất 4 ký tự");
+        if (a.value !== b.value) return toast("Hai mật khẩu chưa giống nhau");
+        if (a.value.includes(",")) return toast("Mật khẩu không dùng dấu phẩy");
+        try {
+          const buf = await engine.saveProtected(a.value);
+          close();
+          saveAs(buf, "-locked");
+          toast("Đã lưu bản PDF có mật khẩu");
+        } catch (e) {
+          toast("Không đặt được mật khẩu: " + e.message);
+        }
+      } }, "Lưu bản có mật khẩu"),
+      h("button", { class: "pill ghost", onclick: close }, "Hủy"),
+    ]);
+    setTimeout(() => a.focus(), 80);
+  }
+
+  async function shareFile() {
+    try {
+      const buf = await engine.save();
+      const name = (docMeta.name || "document").replace(/\.pdf$/i, "") + "-H2X.pdf";
+      const file = new File([buf], name, { type: "application/pdf" });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) await navigator.share({ files: [file], title: name });
+      else {
+        saveAs(buf, "-H2X");
+        toast("Trình duyệt này chưa hỗ trợ chia sẻ, đã lưu file về máy");
+      }
+    } catch (e) {
+      if (e && e.name !== "AbortError") toast("Không chia sẻ được: " + e.message);
+    }
+  }
+
+  // sidebar "Comments": every annotation in the document, click to jump
+  let cmGen = 0;
+  const CM_TYPES = {
+    Highlight: "Tô sáng",
+    Underline: "Gạch chân",
+    StrikeOut: "Gạch ngang",
+    Squiggly: "Gạch lượn sóng",
+    Ink: "Nét vẽ",
+    FreeText: "Văn bản",
+    Text: "Ghi chú",
+    Stamp: "Ảnh / con dấu",
+    Square: "Hình chữ nhật",
+    Circle: "Elip",
+    Line: "Đường thẳng",
+  };
+  async function drawComments() {
+    const gen = ++cmGen;
+    sidePanel.querySelector(".cmlist")?.remove();
+    const box = h("div", { class: "navbody cmlist" }, h("p", { class: "cm-empty" }, "Đang tải…"));
+    sidePanel.append(box);
+    let list = [];
+    try {
+      list = await engine.annots();
+    } catch (e) {}
+    if (gen !== cmGen || sideTab !== "comments") return;
+    box.replaceChildren();
+    if (!list.length) return box.append(h("p", { class: "cm-empty" }, "Chưa có chú thích nào trong tài liệu."));
+    list.sort((p, q) => p.page - q.page || p.y - q.y);
+    for (const a of list) {
+      box.append(h("button", { class: "cm", onclick: () => gotoPage(a.page) }, [h("span", { class: "ct" }, CM_TYPES[a.type] || a.type), a.text ? h("span", { class: "cx" }, a.text) : null, h("span", { class: "cp" }, "Trang " + (a.page + 1))]));
+    }
   }
 
   /* --------------------------------------------- selection → markup tools */
@@ -1262,7 +1643,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   function onSelectionSettled() {
     const s = selectedSpans();
     if (!s) return hideSel();
-    if (mode === "annot" && (tool === "highlight" || tool === "underline" || tool === "strike")) {
+    if (mode === "annot" && (tool === "highlight" || tool === "underline" || tool === "strike" || tool === "squiggly")) {
       hideSel();
       return applyMarkup(tool, s); // a markup tool is open: apply straight away
     }
