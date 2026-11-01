@@ -3,7 +3,7 @@
 //   bottom bar : Mục lục · Chú thích · Chỉnh sửa · Trang · Thêm  (+ page slider)
 //   Chú thích  : pen, highlight, underline, strike-through, text note        (Advanced)
 //   Chỉnh sửa  : image, rotate page, delete page                             (Advanced)
-import { tr } from "./i18n.js";
+import { tr, getLang } from "./i18n.js";
 import { h, icon, ic, sheet, toast, flags } from "./ui.js";
 import { onAccessChange, hasValidPass } from "./access.js";
 import { getPref, showSettings } from "./settings.js";
@@ -35,7 +35,7 @@ const TOOLS = {
   ],
 };
 
-export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvanced }) {
+export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, requireAdvanced }) {
   let info = null; // { pages:[{w,h}], outline }
   let docMeta = null; // { id, name, bookmarks }
   let zoom = 1;
@@ -55,7 +55,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   let snapOn = false;
   let night = false;
   let stroke = null;
-  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, squiggly: 1, note: 0, shape: 1, sticky: 3 }, penWidth: 3, opacity: 1, noteSize: 14, shape: "rect", shapeWidth: 2, stamp: 0 };
+  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, squiggly: 1, note: 0, shape: 1, sticky: 3 }, penWidth: 3, opacity: 1, noteSize: 14, shape: "rect", shapeWidth: 2, stamp: 0, head: "none" };
   const STAMPS = [["ĐÃ DUYỆT", "#1f9d55"], ["TỪ CHỐI", "#d62828"], ["NHÁP", "#2673f2"], ["BẢO MẬT", "#d62828"], ["ĐÃ GỬI", "#ff6a00"]];
   const SHAPES = [["rect", "Chữ nhật"], ["ellipse", "Elip"], ["line", "Đường thẳng"], ["arrow", "Mũi tên"]];
   const near = new Set();
@@ -152,6 +152,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   const tdef = (id, m, t, i, l) => def(id, i, l, useTool(m, t, m === "annot" ? "Chú thích" : "Chỉnh sửa"), { on: () => mode === m && tool === t });
   def("library", ic.folder, "Thư viện", () => back());
   def("save", ic.save, "Lưu PDF", () => download());
+  def("saveas", ic.save, "Lưu thành bản sao…", () => saveCopyDialog());
   def("close", ic.close, "Đóng tài liệu", () => back());
   def("print", ic.print, "In", () => printDoc());
   def("settings", ic.settings, "Cài đặt", () => showSettings({ onAccount: () => showAccount() }));
@@ -187,7 +188,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   tdef("link", "annot", "link", ic.link, "Liên kết");
   devc("attach", ic.attachment, "Đính kèm tệp");
   devc("avmedia", ic.audiovideo, "Âm thanh & video");
-  def("fillsign", ic.fillsign, "Điền & ký", gated("Chú thích", () => openSignPad()));
+  def("fillsign", ic.fillsign, "Điền & ký", gated("Chú thích", () => openSignPad(false)));
   tdef("image", "edit", "image", ic.imageannot, "Ảnh");
   tdef("rotL", "edit", "rotL", ic.rotateL, "Xoay trái");
   tdef("rotR", "edit", "rotR", ic.rotateR, "Xoay phải");
@@ -202,7 +203,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   devc("formfill", ic.form, "Điền biểu mẫu");
   devc("formtext", ic.textfield, "Ô văn bản");
   def("password", ic.sb_security, "Đặt mật khẩu", gated("Bảo vệ", () => askPassword()));
-  devc("digsign", ic.sb_signature, "Chữ ký số");
+  def("digsign", ic.sb_signature, "Dấu ký", gated("Dấu ký", () => openSignPad(true)));
   def("share", ic.share, "Chia sẻ tệp", () => shareFile());
   def("keys", ic.keyboard, "Phím tắt", () => showShortcuts());
   def("about", ic.info, "Giới thiệu", () => showAbout());
@@ -219,14 +220,14 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     ["help", "Trợ giúp"],
   ];
   const RIB = {
-    file: [["library", "save", "close"], ["print"], ["settings", "account"]],
-    home: [["hand", "select", "snapshot"], ["clipboard"], ["zoomin", "zoomout", "fitp", "reflow", "rotview"], ["typewriter", "highlight", "link", "bookmark"], ["image", "attach", "avmedia", "fillsign"], ["find", "present"]],
+    file: [["library", "save", "saveas", "close"], ["print"], ["settings", "account"]],
+    home: [["hand", "select", "snapshot"], ["clipboard"], ["zoomin", "zoomout", "fitp", "reflow", "rotview"], ["typewriter", "highlight", "link", "bookmark"], ["image", "attach", "avmedia", "fillsign", "digsign"], ["find", "present"]],
     annot: [["highlight", "underline", "strike", "squiggly"], ["typewriter", "stickynote", "callout", "textbox"], ["pen", "shapes", "stamp", "measure"], ["link", "attach"]],
     edit: [["image", "rotL", "rotR", "delPage"], ["crop", "ocr"]],
     view: [["hand", "select"], ["zoomin", "zoomout", "fitw", "fitp"], ["vsingle", "vcont", "vfacing", "vface"], ["rotview", "reflow", "night"], ["present", "fullscreen"]],
     form: [["formfill", "formtext"]],
     protect: [["password", "digsign"]],
-    share: [["save", "share", "print"]],
+    share: [["save", "saveas", "share", "print"]],
     help: [["keys", "about"]],
   };
 
@@ -266,7 +267,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   tellList.addEventListener("mousedown", (e) => e.preventDefault());
 
   const libBtn = h("button", { class: "dlib", title: "Thư viện", onclick: () => back() }, [h("span", { html: ic.folder }), "Thư viện"]);
-  const desktop = h("div", { class: "desktop" }, [h("div", { class: "dtop" }, [libBtn, h("div", { class: "dchip", title: "" }, docTabTitle), ribbonTabs, h("div", { class: "grow" }), quick, tellWrap]), ribbonPanel]);
+  const optBar = h("div", { class: "optbar hidden" });
+  const desktop = h("div", { class: "desktop" }, [h("div", { class: "dtop" }, [libBtn, h("div", { class: "dchip", title: "" }, docTabTitle), ribbonTabs, h("div", { class: "grow" }), quick, tellWrap]), ribbonPanel, optBar]);
 
   const rbtn = (c) =>
     h("button", { class: "rbtn" + (c.on?.() ? " on" : "") + (c.dev ? " dev" : ""), disabled: c.off?.(), title: c.l, onpointerdown: (e) => e.preventDefault(), onclick: c.run }, [h("span", { html: typeof c.i === "function" ? c.i() : c.i }), h("span", { class: "rl" }, c.l)]);
@@ -297,12 +299,11 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       g.push(h("div", { class: "rhint" }, "Đăng nhập tài khoản GHM để dùng chức năng này."));
     } else {
       for (const grp of RIB[rtab] || []) g.push(h("div", { class: "rgroup" }, grp.map((id) => rbtn(K[id]))));
-      if (mode === rtab) {
-        const nodes = optionNodes();
-        if (nodes.length) g.push(h("div", { class: "rgroup ropts" }, nodes));
-      }
     }
     ribbonPanel.replaceChildren(...g);
+    const og = deskOpts();
+    optBar.classList.toggle("hidden", !og.length);
+    optBar.replaceChildren(...og);
     renderStatus();
   }
 
@@ -568,6 +569,9 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   }
 
   function buildPages() {
+    discardDraft();
+    sel = null;
+    selEls = [];
     for (const p of pageEls) io.unobserve(p.el);
     pagesBox.replaceChildren();
     pageEls = info.pages.map((pg, i) => {
@@ -599,6 +603,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       p.tl.style.transform = `scale(${zoom})`;
       p.ov.style.transform = `scale(${zoom})`;
     });
+    if (sel) drawSel();
+    if (draft) drawDraft();
     updateZoomUi();
   }
 
@@ -863,7 +869,15 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       stepHistory("redo");
     } else if (e.key === "Escape") {
       if (!findBar.classList.contains("hidden")) toggleFind(false);
+      else if (draft) cancelDraft();
+      else if (sel) clearSel();
       else if (mode) setMode(null);
+    } else if ((e.key === "Delete" || e.key === "Backspace") && sel && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName || "")) {
+      e.preventDefault();
+      deleteSel();
+    } else if (e.key === "Enter" && draft && !/^(INPUT|TEXTAREA|BUTTON)$/.test(document.activeElement?.tagName || "")) {
+      e.preventDefault();
+      commitDraft();
     } else if (e.key === "Enter" && document.activeElement === findInput) {
       stepHit(e.shiftKey ? -1 : 1);
     }
@@ -952,6 +966,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     tool = null;
     pendingImage = null;
     stroke = null;
+    discardDraft();
+    clearSel();
     hideSel();
     root.classList.remove("chrome-off");
     renderTray();
@@ -960,6 +976,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
   function setTool(t) {
     tool = tool === t ? null : t;
     pendingImage = null;
+    discardDraft();
+    clearSel();
     if (tool === "rotL" || tool === "rotR" || tool === "delPage") {
       const a = tool;
       tool = null;
@@ -968,6 +986,70 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     }
     if (tool === "image") pickImage();
     renderTray();
+  }
+
+  /* options bar under the ribbon (desktop): labelled groups for the tool or the selected annotation */
+  const og = (label, ...nodes) => h("div", { class: "og" }, [h("div", { class: "ol" }, label), h("div", { class: "oc" }, nodes)]);
+  function swRow(cur, pick) {
+    const sw = h("div", { class: "swatches" });
+    SWATCHES.forEach(([name, c, css]) => sw.append(h("button", { class: "sw2" + (sameColor(cur, c) ? " on" : ""), title: name, "aria-label": name, style: `background:${css}`, onclick: () => pick(c) })));
+    return sw;
+  }
+  function rangeOpt(min, max, val, onInput, onChange) {
+    const out = h("span", { class: "rv" }, String(val));
+    const r = h("input", { type: "range", min, max, value: val });
+    r.addEventListener("input", () => {
+      out.textContent = r.value;
+      onInput?.(+r.value);
+    });
+    r.addEventListener("change", () => onChange?.(+r.value));
+    return h("label", { class: "rc" }, [r, out]);
+  }
+  const chipRow = (items, cur, pick) => h("div", { class: "swatches" }, items.map(([k, label, glyph]) => h("button", { class: "chip" + (cur === k ? " on" : ""), onclick: () => pick(k) }, [glyph ? h("span", { class: "gl" }, glyph) : null, label])));
+  const headChips = (cur, pick) => chipRow(HEADS.map(([k, g, label]) => [k, label, g]), cur, pick);
+  const delBtn = () => h("button", { class: "chip danger", onclick: () => deleteSel() }, [h("span", { html: ic.trash }), "Xóa mục này"]);
+
+  function deskOpts() {
+    if (!isDesk() || !info) return [];
+    if (draft) {
+      return [
+        og("Đang đặt", h("span", { class: "hint" }, "Kéo ảnh để di chuyển · kéo góc để đổi cỡ · bấm trang để đổi chỗ")),
+        og("Xác nhận", h("button", { class: "chip on", onclick: () => commitDraft() }, "✓ Đặt"), h("button", { class: "chip", onclick: () => cancelDraft() }, "✕ Hủy")),
+      ];
+    }
+    if (sel) {
+      const out = [og("Đang chọn", h("span", { class: "hint strong" }, SEL_NAMES[sel.type] || sel.type))];
+      if (sel.color) {
+        out.push(og("Màu", swRow(sel.color, (c) => applySel({ color: c }))));
+        out.push(og("Độ dày", rangeOpt(1, 14, Math.round(sel.width || 2), null, (v) => applySel({ width: v }))));
+      }
+      if (sel.type === "Line") out.push(og("Kiểu đầu mũi tên", headChips(sel.headKey, (k) => applySel({ ends: headEnds(k) }))));
+      if (sel.type === "Stamp") out.push(og("Kích thước", h("span", { class: "hint" }, "Kéo góc để đổi cỡ, kéo ảnh để di chuyển")));
+      out.push(og("Thao tác", delBtn()));
+      return out;
+    }
+    if (!mode) return [];
+    if (!tool) return [og("Công cụ", h("span", { class: "hint" }, "Chọn một công cụ ở trên · bấm vào hình hoặc ảnh đã đặt để chỉnh sửa"))];
+    if (tool === "shape") {
+      const out = [
+        og("Loại hình", chipRow(SHAPES.map(([k, l]) => [k, l]), opt.shape, (k) => { opt.shape = k; if (k === "arrow" && opt.head === "none") opt.head = "open"; renderTray(); })),
+        og("Màu", swRow(colorOf("shape"), (c) => { opt.color.shape = SWATCHES.findIndex((x) => x[1] === c); renderTray(); })),
+        og("Độ dày", rangeOpt(1, 12, opt.shapeWidth, (v) => (opt.shapeWidth = v))),
+      ];
+      if (opt.shape === "line" || opt.shape === "arrow") out.push(og("Kiểu đầu mũi tên", headChips(opt.head, (k) => { opt.head = k; renderTray(); })));
+      out.push(og("Cách vẽ", h("span", { class: "hint" }, "Kéo trên trang để vẽ · vẽ xong có thể chỉnh tiếp")));
+      return out;
+    }
+    const colorGroup = (t) => og("Màu", swRow(colorOf(t), (c) => { opt.color[t] = SWATCHES.findIndex((x) => x[1] === c); renderTray(); }));
+    if (tool === "pen") return [colorGroup("pen"), og("Độ dày", rangeOpt(1, 14, opt.penWidth, (v) => (opt.penWidth = v)))];
+    if (tool === "highlight") return [colorGroup("highlight"), og("Độ đậm", rangeOpt(20, 100, Math.round(opt.opacity * 100), (v) => (opt.opacity = v / 100)))];
+    if (tool === "underline" || tool === "strike" || tool === "squiggly") return [colorGroup(tool)];
+    if (tool === "note") return [colorGroup("note"), og("Cỡ chữ", rangeOpt(9, 40, opt.noteSize, (v) => (opt.noteSize = v)))];
+    if (tool === "sticky") return [colorGroup("sticky"), og("Cách đặt", h("span", { class: "hint" }, "Bấm vào trang để đặt ghi chú"))];
+    if (tool === "stamp") return [og("Con dấu", chipRow(STAMPS.map(([l], k) => [k, l]), opt.stamp, (k) => { opt.stamp = k; renderTray(); })), og("Cách đặt", h("span", { class: "hint" }, "Bấm vào trang, rồi kéo góc để đổi cỡ"))];
+    if (tool === "image") return [og("Ảnh", h("button", { class: "chip", onclick: pickImage }, "Chọn ảnh khác"), h("span", { class: "hint" }, pendingImage ? "Bấm vào trang để đặt ảnh" : "Chọn một ảnh…"))];
+    if (tool === "link") return [og("Liên kết", h("span", { class: "hint" }, "Kéo chọn vùng trên trang để gắn liên kết"))];
+    return [];
   }
 
   function optionNodes() {
@@ -1084,6 +1166,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       else for (const i of pages || []) invalidate(i, false);
       pump();
       if (sideTab === "comments") drawComments();
+      if (sel) reloadSel();
       return true;
     } catch (e) {
       console.error(e);
@@ -1121,10 +1204,9 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       try {
         const buf = await f.arrayBuffer();
         const bmp = await createImageBitmap(new Blob([buf]));
-        pendingImage = { buf, w: bmp.width, h: bmp.height };
+        const img = { buf, w: bmp.width, h: bmp.height };
         bmp.close?.();
-        renderTray();
-        toast("Chạm vào trang để đặt ảnh");
+        deliverImage(img);
       } catch (e) {
         toast("Chỉ dùng được ảnh PNG hoặc JPG");
       }
@@ -1166,6 +1248,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     if (!mode || !tool) return;
     const pe = e.target.closest(".page");
     if (!pe) return;
+    if (sel) clearSel();
     const i = +pe.dataset.i;
     if (tool === "pen") {
       e.preventDefault();
@@ -1177,14 +1260,15 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     } else if (tool === "link" || tool === "shape") {
       e.preventDefault();
       pe.setPointerCapture(e.pointerId);
-      const box = h("div", { class: "lkbox" });
-      pe.append(box);
+      const box = tool === "shape" ? edLayer(i).appendChild(h("div", { class: "shsvg" })) : h("div", { class: "lkbox" });
+      if (tool === "link") pe.append(box);
       stroke = { i, pe, link: true, kind: tool, p0: ptOf(e, pe), box, id: e.pointerId };
     }
   });
 
   pagesBox.addEventListener("pointermove", (e) => {
     if (!stroke || stroke.id !== e.pointerId || stroke.place) return;
+    if (stroke.link && stroke.kind === "shape") return updateShapePreview(stroke, ptOf(e, stroke.pe));
     if (stroke.link) {
       const [x0, y0, x1, y1] = linkRect(stroke, ptOf(e, stroke.pe));
       stroke.box.style.cssText = `left:${x0 * zoom}px;top:${y0 * zoom}px;width:${(x1 - x0) * zoom}px;height:${(y1 - y0) * zoom}px`;
@@ -1310,6 +1394,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
 
   async function placeImage(i, x, y) {
     if (!pendingImage) return pickImage();
+    if (isDesk()) return startDraft(i, { ...pendingImage, src: pendingImage, W: pendingImage.sig ? 170 : 200 }, x, y);
     const { buf, w, h: ih } = pendingImage;
     const pg = info.pages[i];
     const W = Math.min(pendingImage.sig ? 130 : 180, pg.w * 0.6);
@@ -1318,6 +1403,498 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     const y0 = Math.max(2, Math.min(pg.h - H - 2, y - H / 2));
     const copy = buf.slice(0);
     await edit(() => engine.stamp(i, [x0, y0, x0 + W, y0 + H], copy), [i]);
+  }
+
+  /* ------------------------------------------ on-page editing (desktop):
+     live shape preview, select / move / resize annotations, drafts with ✓ ✕ */
+  const isDesk = () => root.classList.contains("desk");
+  const SVGNS = "http://www.w3.org/2000/svg";
+  const cssRgb = (c) => `rgb(${c.map((v) => Math.round(v * 255))})`;
+  const HEADS = [
+    ["none", "—", "Không", ["None", "None"]],
+    ["open", "→", "Hở", ["None", "OpenArrow"]],
+    ["closed", "➤", "Đặc", ["None", "ClosedArrow"]],
+    ["both", "◄►", "Hai đầu", ["ClosedArrow", "ClosedArrow"]],
+  ];
+  const headEnds = (k) => (HEADS.find((x) => x[0] === k) || HEADS[0])[3];
+  const headKeyOf = (e) => {
+    if (!e) return "none";
+    const s = e.start || "None";
+    const t = e.end || "None";
+    if (s === "None" && t === "None") return "none";
+    if (s !== "None") return "both";
+    return /closed/i.test(t) ? "closed" : "open";
+  };
+  const SEL_NAMES = { Square: "Hình chữ nhật", Circle: "Elip", Line: "Đường thẳng / mũi tên", Stamp: "Ảnh / con dấu", FreeText: "Văn bản", Text: "Ghi chú dán" };
+  const sameColor = (a, b) => a && b && a.length === b.length && a.every((v, k) => Math.abs(v - b[k]) < 0.02);
+
+  function edLayer(i) {
+    const p = pageEls[i];
+    let L = p.el.querySelector(":scope > .ed");
+    if (!L) {
+      L = h("div", { class: "ed" });
+      p.el.append(L);
+    }
+    return L;
+  }
+
+  // arrow heads for the live preview (the real ones are drawn by MuPDF once the shape is saved)
+  function headPath(tip, from, width, closed) {
+    const z = zoom;
+    const ang = Math.atan2(tip[1] - from[1], tip[0] - from[0]);
+    const L = (6 + width * 3) * z;
+    const sp = 0.45;
+    const a = [tip[0] * z - L * Math.cos(ang - sp), tip[1] * z - L * Math.sin(ang - sp)];
+    const b = [tip[0] * z - L * Math.cos(ang + sp), tip[1] * z - L * Math.sin(ang + sp)];
+    return `M${a} L${tip[0] * z},${tip[1] * z} L${b}` + (closed ? " Z" : "");
+  }
+
+  function svgShape(kind, a, b, color, width, ends) {
+    const z = zoom;
+    const s = document.createElementNS(SVGNS, "svg");
+    s.setAttribute("class", "shsvg");
+    const mk = (t, at) => {
+      const n = document.createElementNS(SVGNS, t);
+      for (const k in at) n.setAttribute(k, at[k]);
+      s.append(n);
+      return n;
+    };
+    const col = cssRgb(color);
+    const base = { fill: "none", stroke: col, "stroke-width": width * z, "stroke-linecap": "round", "stroke-linejoin": "round" };
+    if (kind === "rect") mk("rect", { x: a[0] * z, y: a[1] * z, width: (b[0] - a[0]) * z, height: (b[1] - a[1]) * z, ...base });
+    else if (kind === "ellipse") mk("ellipse", { cx: ((a[0] + b[0]) / 2) * z, cy: ((a[1] + b[1]) / 2) * z, rx: ((b[0] - a[0]) / 2) * z, ry: ((b[1] - a[1]) / 2) * z, ...base });
+    else {
+      mk("line", { x1: a[0] * z, y1: a[1] * z, x2: b[0] * z, y2: b[1] * z, ...base });
+      const e = ends || ["None", "None"];
+      if (e[1] !== "None") mk("path", { d: headPath(b, a, width, /closed/i.test(e[1])), ...base, fill: /closed/i.test(e[1]) ? col : "none" });
+      if (e[0] !== "None") mk("path", { d: headPath(a, b, width, /closed/i.test(e[0])), ...base, fill: /closed/i.test(e[0]) ? col : "none" });
+    }
+    return s;
+  }
+
+  const shapeEnds = () => (opt.shape === "arrow" && opt.head === "none" ? headEnds("open") : headEnds(opt.head));
+
+  function updateShapePreview(s, p) {
+    const pg = info.pages[s.i];
+    const isLine = opt.shape === "line" || opt.shape === "arrow";
+    let svg;
+    if (isLine) svg = svgShape("line", s.p0, clampPt(p, pg), colorOf("shape"), opt.shapeWidth, shapeEnds());
+    else {
+      const r = linkRect(s, p);
+      svg = svgShape(opt.shape, [r[0], r[1]], [r[2], r[3]], colorOf("shape"), opt.shapeWidth);
+    }
+    s.box.replaceWith(svg);
+    s.box = svg;
+  }
+
+  /* ---- generic drag gesture (window-level, survives re-drawing the overlay) */
+  let lastGesture = 0;
+  function gesture(e, g) {
+    if (e.button != null && e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const pg = info.pages[g.i];
+    const pe = pageEls[g.i].el;
+    const start = ptOf(e, pe);
+    const o0 = g.rect ? g.rect.slice() : null;
+    const l0 = g.line ? g.line.map((p) => p.slice()) : null;
+    const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    let cur = { rect: o0 && o0.slice(), line: l0 && l0.map((p) => p.slice()) };
+    let moved = false;
+    const mv = (ev) => {
+      const p = ptOf(ev, pe);
+      const dx = p[0] - start[0];
+      const dy = p[1] - start[1];
+      if (Math.abs(dx) + Math.abs(dy) > 0.5) moved = true;
+      if (g.kind === "move") {
+        const b = o0 || [Math.min(l0[0][0], l0[1][0]), Math.min(l0[0][1], l0[1][1]), Math.max(l0[0][0], l0[1][0]), Math.max(l0[0][1], l0[1][1])];
+        const ddx = cl(dx, -b[0], pg.w - b[2]);
+        const ddy = cl(dy, -b[1], pg.h - b[3]);
+        if (o0) cur.rect = [o0[0] + ddx, o0[1] + ddy, o0[2] + ddx, o0[3] + ddy];
+        if (l0) cur.line = l0.map((q) => [q[0] + ddx, q[1] + ddy]);
+      } else if (g.kind === "p1" || g.kind === "p2") {
+        const k = g.kind === "p1" ? 0 : 1;
+        cur.line = l0.map((q) => q.slice());
+        cur.line[k] = [cl(l0[k][0] + dx, 0, pg.w), cl(l0[k][1] + dy, 0, pg.h)];
+      } else {
+        const c = g.corner;
+        const ax = c.includes("w") ? o0[2] : o0[0];
+        const ay = c.includes("n") ? o0[3] : o0[1];
+        const cx0 = c.includes("w") ? o0[0] : o0[2];
+        const cy0 = c.includes("n") ? o0[1] : o0[3];
+        let nx = cl(cx0 + dx, 0, pg.w);
+        let ny = cl(cy0 + dy, 0, pg.h);
+        const minS = g.min || 6;
+        if (g.lock) {
+          const w0 = Math.abs(cx0 - ax) || 1;
+          const h0 = Math.abs(cy0 - ay) || 1;
+          const sx = c.includes("w") ? -1 : 1;
+          const sy = c.includes("n") ? -1 : 1;
+          let sc = Math.max(Math.abs(nx - ax) / w0, Math.abs(ny - ay) / h0);
+          const maxX = sx > 0 ? pg.w - ax : ax;
+          const maxY = sy > 0 ? pg.h - ay : ay;
+          sc = Math.min(sc, maxX / w0, maxY / h0);
+          sc = Math.max(sc, minS / Math.min(w0, h0));
+          nx = ax + sx * w0 * sc;
+          ny = ay + sy * h0 * sc;
+        } else {
+          if (Math.abs(nx - ax) < minS) nx = ax + (nx >= ax ? minS : -minS);
+          if (Math.abs(ny - ay) < minS) ny = ay + (ny >= ay ? minS : -minS);
+        }
+        cur.rect = [Math.min(ax, nx), Math.min(ay, ny), Math.max(ax, nx), Math.max(ay, ny)];
+      }
+      g.update(cur);
+    };
+    const up = () => {
+      window.removeEventListener("pointermove", mv);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      lastGesture = performance.now();
+      g.end?.(cur, moved);
+    };
+    window.addEventListener("pointermove", mv);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+  }
+
+  const place = (el, r) => {
+    el.style.left = r[0] * zoom + "px";
+    el.style.top = r[1] * zoom + "px";
+    el.style.width = (r[2] - r[0]) * zoom + "px";
+    el.style.height = (r[3] - r[1]) * zoom + "px";
+  };
+  const CORNERS = ["nw", "ne", "sw", "se"];
+  const cornerPos = (el, c, r) => {
+    el.style.left = (c.includes("w") ? r[0] : r[2]) * zoom + "px";
+    el.style.top = (c.includes("n") ? r[1] : r[3]) * zoom + "px";
+  };
+
+  /* ---- selecting existing annotations */
+  let sel = null; // { i, idx, type, rect, line, color, width, ends }
+  let selEls = [];
+  const dropSelEls = () => {
+    for (const n of selEls) n.remove();
+    selEls = [];
+  };
+  const lineBox = (l) => [Math.min(l[0][0], l[1][0]), Math.min(l[0][1], l[1][1]), Math.max(l[0][0], l[1][0]), Math.max(l[0][1], l[1][1])];
+  const asSel = (i, a) => ({
+    i,
+    idx: a.idx,
+    type: a.type,
+    rect: a.line ? lineBox(a.line) : a.rect.slice(),
+    line: a.line ? a.line.map((p) => p.slice()) : null,
+    color: a.color || null,
+    width: a.width || null,
+    ends: a.ends ? [a.ends.start, a.ends.end] : null,
+    headKey: headKeyOf(a.ends),
+  });
+
+  function clearSel() {
+    if (!sel) return;
+    sel = null;
+    dropSelEls();
+    renderRibbon();
+  }
+
+  function setSel(s) {
+    sel = s;
+    drawSel();
+    renderRibbon();
+  }
+
+  function drawSel(preview) {
+    dropSelEls();
+    if (!sel || !pageEls[sel.i]) return;
+    const L = edLayer(sel.i);
+    const s = sel;
+    const add = (n) => {
+      L.append(n);
+      selEls.push(n);
+      return n;
+    };
+    const live = (cur) => {
+      s.rect = cur.rect || lineBox(cur.line);
+      if (cur.line) s.line = cur.line;
+      drawSel(true);
+    };
+    const commit = (cur, moved) => {
+      if (!moved) return drawSel();
+      const o = s.line ? { line: cur.line } : { rect: cur.rect };
+      s.rect = cur.rect || lineBox(cur.line);
+      if (cur.line) s.line = cur.line;
+      drawSel();
+      edit(() => engine.updateAnnot(s.i, s.idx, o), [s.i]);
+    };
+    if (preview && s.color && (s.type === "Square" || s.type === "Circle" || s.type === "Line")) {
+      const kind = s.type === "Square" ? "rect" : s.type === "Circle" ? "ellipse" : "line";
+      const a = s.line ? s.line[0] : [s.rect[0], s.rect[1]];
+      const b = s.line ? s.line[1] : [s.rect[2], s.rect[3]];
+      add(svgShape(kind, a, b, s.color, s.width || 2, s.ends));
+    }
+    if (s.line) {
+      const sv = document.createElementNS(SVGNS, "svg");
+      sv.setAttribute("class", "shsvg selsvg");
+      const mkl = (cls) => {
+        const n = document.createElementNS(SVGNS, "line");
+        n.setAttribute("x1", s.line[0][0] * zoom);
+        n.setAttribute("y1", s.line[0][1] * zoom);
+        n.setAttribute("x2", s.line[1][0] * zoom);
+        n.setAttribute("y2", s.line[1][1] * zoom);
+        n.setAttribute("class", cls);
+        sv.append(n);
+        return n;
+      };
+      mkl("selline");
+      const hit = mkl("selhit");
+      hit.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "move", line: s.line, update: live, end: commit }));
+      add(sv);
+      for (const k of ["p1", "p2"]) {
+        const hd = h("div", { class: "hd ep" });
+        hd.style.left = s.line[k === "p1" ? 0 : 1][0] * zoom + "px";
+        hd.style.top = s.line[k === "p1" ? 0 : 1][1] * zoom + "px";
+        hd.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: k, line: s.line, update: live, end: commit }));
+        add(hd);
+      }
+      return;
+    }
+    const box = h("div", { class: "selbox" });
+    place(box, s.rect);
+    box.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "move", rect: s.rect, update: live, end: commit }));
+    add(box);
+    if (s.type !== "Text") {
+      for (const c of CORNERS) {
+        const hd = h("div", { class: "hd " + c });
+        cornerPos(hd, c, s.rect);
+        hd.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "resize", corner: c, rect: s.rect, lock: s.type === "Stamp", update: live, end: commit }));
+        add(hd);
+      }
+    }
+  }
+
+  async function reloadSel() {
+    const s = sel;
+    if (!s) return;
+    try {
+      const list = await engine.pageAnnots(s.i);
+      const a = list.find((x) => x.idx === s.idx && x.type === s.type);
+      if (sel !== s) return;
+      if (!a) return clearSel();
+      sel = asSel(s.i, a);
+      drawSel();
+      renderRibbon();
+    } catch (e) {}
+  }
+
+  async function selectLast(i, type) {
+    try {
+      const list = await engine.pageAnnots(i);
+      const a = [...list].reverse().find((x) => x.type === type);
+      if (a) setSel(asSel(i, a));
+    } catch (e) {}
+  }
+
+  function applySel(o) {
+    const s = sel;
+    if (!s) return;
+    if (o.color) s.color = o.color;
+    if (o.width) s.width = o.width;
+    if (o.ends) {
+      s.ends = o.ends;
+      s.headKey = HEADS.find((x) => x[3][0] === o.ends[0] && x[3][1] === o.ends[1])?.[0] || "none";
+    }
+    renderRibbon();
+    return edit(() => engine.updateAnnot(s.i, s.idx, o), [s.i]);
+  }
+
+  function deleteSel() {
+    const s = sel;
+    if (!s) return;
+    clearSel();
+    edit(() => engine.updateAnnot(s.i, s.idx, { del: true }), [s.i]);
+  }
+
+  // distance-based hit test, in page points
+  function hitAnnot(list, p, tol) {
+    const segDist = (a, b) => {
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    };
+    for (let k = list.length - 1; k >= 0; k--) {
+      const a = list[k];
+      if (!a.box) continue;
+      const [x0, y0, x1, y1] = a.rect;
+      if (a.type === "Line" && a.line) {
+        if (segDist(a.line[0], a.line[1]) <= Math.max(tol, (a.width || 1) / 2 + 2)) return a;
+      } else if (a.type === "Square") {
+        const dx = Math.min(Math.abs(p[0] - x0), Math.abs(p[0] - x1));
+        const dy = Math.min(Math.abs(p[1] - y0), Math.abs(p[1] - y1));
+        const inX = p[0] >= x0 - tol && p[0] <= x1 + tol;
+        const inY = p[1] >= y0 - tol && p[1] <= y1 + tol;
+        if ((inX && inY) && (dx <= tol || dy <= tol)) return a;
+      } else if (a.type === "Circle") {
+        const rx = (x1 - x0) / 2 || 1;
+        const ry = (y1 - y0) / 2 || 1;
+        const r = Math.hypot((p[0] - (x0 + x1) / 2) / rx, (p[1] - (y0 + y1) / 2) / ry);
+        if (Math.abs(r - 1) * Math.min(rx, ry) <= tol) return a;
+      } else if (p[0] >= x0 - tol && p[0] <= x1 + tol && p[1] >= y0 - tol && p[1] <= y1 + tol) return a;
+    }
+    return null;
+  }
+
+  pagesBox.addEventListener("click", async (e) => {
+    if (!isDesk() || tool || snapOn || ptr !== "select" || !info) return;
+    if (performance.now() - lastGesture < 300) return;
+    if (e.target.closest(".ed")) return;
+    if (!mode && !hasValidPass()) return;
+    const pe = e.target.closest(".page");
+    if (!pe) return clearSel();
+    if (!(getSelection() || "").isCollapsed) return;
+    const i = +pe.dataset.i;
+    const p = ptOf(e, pe);
+    let list = [];
+    try {
+      list = await engine.pageAnnots(i);
+    } catch (err) {}
+    const a = hitAnnot(list, p, 7 / zoom);
+    if (a) {
+      getSelection()?.removeAllRanges();
+      setSel(asSel(i, a));
+    } else clearSel();
+  });
+
+  /* ---- drafts: a new image / stamp / signature that can still be moved and resized */
+  let draft = null; // { i, buf, w, h, rect, url, src }
+  let draftEls = [];
+  const dropDraftEls = () => {
+    for (const n of draftEls) n.remove();
+    draftEls = [];
+  };
+
+  function discardDraft() {
+    if (!draft) return;
+    URL.revokeObjectURL(draft.url);
+    draft = null;
+    dropDraftEls();
+  }
+
+  function fitRect(r, pg) {
+    const w = r[2] - r[0];
+    const hh = r[3] - r[1];
+    const x0 = Math.max(0, Math.min(pg.w - w, r[0]));
+    const y0 = Math.max(0, Math.min(pg.h - hh, r[1]));
+    return [x0, y0, x0 + w, y0 + hh];
+  }
+
+  // centre of what is currently visible on page i, in page points
+  function viewCenter(i) {
+    const pg = info.pages[i];
+    const sr = scroller.getBoundingClientRect();
+    const pr = pageEls[i].el.getBoundingClientRect();
+    const cx = (sr.left + sr.width / 2 - pr.left) / zoom;
+    const cy = (sr.top + sr.height / 2 - pr.top) / zoom;
+    return [Math.max(0, Math.min(pg.w, cx)), Math.max(0, Math.min(pg.h, cy))];
+  }
+
+  function startDraft(i, img, x, y) {
+    clearSel();
+    const pg = info.pages[i];
+    if (x == null) [x, y] = viewCenter(i);
+    const W = Math.min(img.W || 180, pg.w * 0.6);
+    const H = (W * img.h) / img.w;
+    const keep = draft && draft.src === img.src ? draft : null;
+    const rect = keep ? keep.rect : [x - W / 2, y - H / 2, x + W / 2, y + H / 2];
+    const fw = rect[2] - rect[0];
+    const fh = rect[3] - rect[1];
+    const moved = keep ? fitRect([x - fw / 2, y - fh / 2, x + fw / 2, y + fh / 2], pg) : fitRect(rect, pg);
+    if (keep) {
+      keep.i = i;
+      keep.rect = moved;
+    } else {
+      discardDraft();
+      draft = { i, buf: img.buf, w: img.w, h: img.h, rect: moved, url: URL.createObjectURL(new Blob([img.buf], { type: "image/png" })), src: img.src, keepTool: img.keepTool };
+    }
+    drawDraft();
+    renderRibbon();
+  }
+
+  function drawDraft() {
+    dropDraftEls();
+    if (!draft) return;
+    const d = draft;
+    const L = edLayer(d.i);
+    const box = h("div", { class: "draftbox" }, [h("img", { src: d.url, draggable: "false", alt: "" })]);
+    place(box, d.rect);
+    const upd = (cur) => {
+      d.rect = cur.rect;
+      place(box, d.rect);
+      for (const c of CORNERS) cornerPos(hds[c], c, d.rect);
+      acts.style.left = d.rect[0] * zoom + "px";
+      acts.style.top = (d.rect[3] * zoom + 44 > pageEls[d.i].el.clientHeight ? Math.max(0, d.rect[1] * zoom - 42) : d.rect[3] * zoom + 6) + "px";
+    };
+    box.addEventListener("pointerdown", (e) => gesture(e, { i: d.i, kind: "move", rect: d.rect, update: upd }));
+    const hds = {};
+    L.append(box);
+    draftEls.push(box);
+    for (const c of CORNERS) {
+      const hd = h("div", { class: "hd " + c });
+      cornerPos(hd, c, d.rect);
+      hd.addEventListener("pointerdown", (e) => gesture(e, { i: d.i, kind: "resize", corner: c, rect: d.rect, lock: true, min: 8, update: upd }));
+      hds[c] = hd;
+      L.append(hd);
+      draftEls.push(hd);
+    }
+    const acts = h("div", { class: "dact" }, [
+      h("button", { class: "ok", onpointerdown: (e) => e.stopPropagation(), onclick: () => commitDraft() }, "✓ Đặt"),
+      h("button", { onpointerdown: (e) => e.stopPropagation(), onclick: () => cancelDraft() }, "✕ Hủy"),
+    ]);
+    L.append(acts);
+    draftEls.push(acts);
+    upd({ rect: d.rect });
+  }
+
+  function cancelDraft() {
+    discardDraft();
+    if (tool === "image") {
+      tool = null;
+      pendingImage = null;
+      renderTray();
+    } else renderRibbon();
+  }
+
+  async function commitDraft() {
+    const d = draft;
+    if (!d) return;
+    draft = null;
+    dropDraftEls();
+    URL.revokeObjectURL(d.url);
+    const ok = await edit(() => engine.stamp(d.i, d.rect, d.buf.slice(0)), [d.i]);
+    if (tool === "image") {
+      tool = null;
+      pendingImage = null;
+      renderTray();
+    } else renderRibbon();
+    if (ok) selectLast(d.i, "Stamp");
+  }
+
+  // hand a freshly made picture (signature, stamp text, chosen image) to the page
+  function deliverImage(img) {
+    if (isDesk()) {
+      if (mode !== "annot" && mode !== "edit") setMode("annot");
+      if (tool !== "image") {
+        tool = "image";
+        renderTray();
+      }
+      pendingImage = img;
+      startDraft(current, { ...img, src: img, W: img.sig ? 170 : 200 });
+      return;
+    }
+    if (mode !== "annot") setMode("annot");
+    tool = "image";
+    pendingImage = img;
+    renderTray();
+    toast(img.sig ? "Chạm vào trang để đặt chữ ký" : "Chạm vào trang để đặt ảnh");
   }
 
   /* ------------------------------------------------ extra tools (desktop ribbon) */
@@ -1332,6 +1909,45 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
       URL.revokeObjectURL(a.href);
       a.remove();
     }, 4000);
+  }
+
+  // "Save as": name the copy, then either download it or add it to the library as a new document
+  function saveCopyDialog() {
+    const base = (docMeta.name || "document").replace(/\.pdf$/i, "");
+    const name = h("input", { class: "field", type: "text", value: base + " (copy)", autocomplete: "off" });
+    const finalName = () => (name.value.trim().replace(/[\\/:*?"<>|]+/g, "_") || base + " (copy)").replace(/\.pdf$/i, "") + ".pdf";
+    sheet((close) => [
+      h("h2", {}, "Lưu thành bản sao"),
+      h("p", {}, "Tạo một file PDF mới từ tài liệu đang mở (đã gồm các chú thích). Bản gốc không thay đổi."),
+      name,
+      h("button", { class: "pill", onclick: async () => {
+        try {
+          const buf = await engine.save();
+          const fn = finalName();
+          const a = h("a", { href: URL.createObjectURL(new Blob([buf], { type: "application/pdf" })), download: fn });
+          document.body.append(a);
+          a.click();
+          setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+          close();
+          toast("Đã tải bản sao về máy");
+        } catch (e) {
+          toast("Không lưu được: " + e.message);
+        }
+      } }, "Tải về máy"),
+      onSaveCopy &&
+        h("button", { class: "pill ghost", onclick: async () => {
+          try {
+            const buf = await engine.save();
+            await onSaveCopy(finalName(), new Blob([buf], { type: "application/pdf" }));
+            close();
+            toast("Đã lưu bản sao vào thư viện");
+          } catch (e) {
+            toast("Không lưu được: " + e.message);
+          }
+        } }, "Lưu vào thư viện"),
+      h("button", { class: "pill ghost", onclick: close }, "Hủy"),
+    ]);
+    setTimeout(() => { name.focus(); name.select(); }, 80);
   }
 
   function toggleSnap() {
@@ -1386,9 +2002,11 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     const kind = opt.shape;
     const color = colorOf("shape");
     const width = opt.shapeWidth;
-    const o = kind === "line" || kind === "arrow" ? { p1: s.p0, p2: clampPt(p, pg), color, width } : { rect: r, color, width };
-    await edit(() => engine.shape(s.i, kind, o), [s.i]);
+    const isLine = kind === "line" || kind === "arrow";
+    const o = isLine ? { p1: s.p0, p2: clampPt(p, pg), color, width, ends: shapeEnds() } : { rect: r, color, width };
+    const ok = await edit(() => engine.shape(s.i, isLine ? "line" : kind, o), [s.i]);
     s.box.remove();
+    if (ok && isDesk()) selectLast(s.i, kind === "rect" ? "Square" : kind === "ellipse" ? "Circle" : "Line");
   }
 
   function placeSticky(i, x, y) {
@@ -1428,6 +2046,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     ctx.fillText(label, c.width / 2, c.height / 2 + 3);
     const blob = await new Promise((res) => c.toBlob(res, "image/png"));
     const buf = await blob.arrayBuffer();
+    if (isDesk()) return startDraft(i, { buf, w: c.width, h: c.height, src: null, W: 170 }, x, y);
     const pg = info.pages[i];
     const W = Math.min(170, pg.w * 0.5);
     const H = (W * c.height) / c.width;
@@ -1436,8 +2055,10 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     await edit(() => engine.stamp(i, [x0, y0, x0 + W, y0 + H], buf), [i]);
   }
 
-  function openSignPad() {
-    const cv = h("canvas", { class: "signpad", width: 560, height: 220 });
+  // Signature pad. stampMode = "Dấu ký": a visible signature stamp (name + date/time + optional drawing).
+  // It is NOT a certificate-based digital signature.
+  function openSignPad(stampMode) {
+    const cv = h("canvas", { class: "signpad", width: 560, height: stampMode ? 180 : 220 });
     const ctx = cv.getContext("2d");
     ctx.lineWidth = 4;
     ctx.lineCap = ctx.lineJoin = "round";
@@ -1476,36 +2097,109 @@ export function createViewer({ engine, onBack, onChanged, onMeta, requireAdvance
     const up = () => (drawing = false);
     cv.addEventListener("pointerup", up);
     cv.addEventListener("pointercancel", up);
+
+    let savedName = "";
+    try {
+      savedName = localStorage.getItem("h2x_signname") || "";
+    } catch (e) {}
+    const nameIn = h("input", { class: "field", type: "text", placeholder: "Họ tên người ký", value: savedName, autocomplete: "off" });
+    const dateChk = h("input", { type: "checkbox", checked: true });
+    const dateRow = h("label", { class: "chk" }, [dateChk, "Ghi ngày giờ ký"]);
+
+    // the drawn signature, cropped to its bounding box (null when nothing was drawn)
+    const cropDrawing = () => {
+      if (!bb) return null;
+      const pad = 10;
+      const x0 = Math.max(0, Math.floor(bb[0] - pad));
+      const y0 = Math.max(0, Math.floor(bb[1] - pad));
+      const w = Math.min(cv.width - x0, Math.ceil(bb[2] - bb[0] + pad * 2));
+      const hh = Math.min(cv.height - y0, Math.ceil(bb[3] - bb[1] + pad * 2));
+      const out = document.createElement("canvas");
+      out.width = w;
+      out.height = hh;
+      out.getContext("2d").drawImage(cv, x0, y0, w, hh, 0, 0, w, hh);
+      return out;
+    };
+    const toPng = async (c) => ({ buf: await (await new Promise((res) => c.toBlob(res, "image/png"))).arrayBuffer(), w: c.width, h: c.height });
+
+    const pad2 = (n) => String(n).padStart(2, "0");
+    const stamp = async () => {
+      const name = nameIn.value.trim();
+      if (!name) return toast("Hãy nhập họ tên người ký");
+      try {
+        localStorage.setItem("h2x_signname", name);
+      } catch (e) {}
+      const d = new Date();
+      const when = `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+      const sig = cropDrawing();
+      const font1 = "700 30px Montserrat, Arial, sans-serif";
+      const font2 = "500 24px Montserrat, Arial, sans-serif";
+      const m = document.createElement("canvas").getContext("2d");
+      m.font = font1;
+      const l1 = (getLang() === "en" ? "Signed by: " : "Ký bởi: ") + name;
+      const l2 = (getLang() === "en" ? "Date: " : "Ngày: ") + when;
+      const tw = Math.max(m.measureText(l1).width, (m.font = font2, m.measureText(l2).width));
+      const sigH = sig ? 150 : 0;
+      const W = Math.ceil(Math.max(tw + 60, sig ? 360 : 0, 300));
+      const Hh = 36 + sigH + (dateChk.checked ? 84 : 52);
+      const c = document.createElement("canvas");
+      c.width = W;
+      c.height = Hh;
+      const g = c.getContext("2d");
+      g.fillStyle = "#ffffffd9";
+      g.beginPath();
+      g.roundRect(3, 3, W - 6, Hh - 6, 12);
+      g.fill();
+      g.strokeStyle = "#1f3a8a";
+      g.lineWidth = 5;
+      g.stroke();
+      if (sig) {
+        const sc = Math.min((W - 60) / sig.width, (sigH - 10) / sig.height);
+        const sw = sig.width * sc;
+        const sh = sig.height * sc;
+        g.drawImage(sig, (W - sw) / 2, 18 + (sigH - 10 - sh) / 2, sw, sh);
+      }
+      g.fillStyle = "#14214f";
+      g.textBaseline = "middle";
+      g.font = font1;
+      g.fillText(l1, 30, 18 + sigH + 22);
+      if (dateChk.checked) {
+        g.font = font2;
+        g.fillStyle = "#3a4a80";
+        g.fillText(l2, 30, 18 + sigH + 58);
+      }
+      return { ...(await toPng(c)), sig: true };
+    };
+
     sheet((close) => [
-      h("h2", {}, "Chữ ký"),
-      h("p", {}, "Dùng chuột hoặc ngón tay ký vào ô bên dưới."),
+      h("h2", {}, stampMode ? "Dấu ký" : "Chữ ký"),
+      stampMode
+        ? h("p", {}, "Tạo một dấu ký hiển thị (họ tên, ngày giờ, chữ ký tay nếu muốn). Đây không phải chữ ký số có chứng thư số.")
+        : h("p", {}, "Dùng chuột hoặc ngón tay ký vào ô bên dưới."),
+      stampMode && nameIn,
+      stampMode && dateRow,
+      stampMode && h("p", { class: "hint" }, "Chữ ký tay (không bắt buộc):"),
       cv,
       h("button", { class: "pill", onclick: async () => {
-        if (!bb) return toast("Hãy ký vào ô trước");
-        const pad = 10;
-        const x0 = Math.max(0, Math.floor(bb[0] - pad));
-        const y0 = Math.max(0, Math.floor(bb[1] - pad));
-        const w = Math.min(cv.width - x0, Math.ceil(bb[2] - bb[0] + pad * 2));
-        const hh = Math.min(cv.height - y0, Math.ceil(bb[3] - bb[1] + pad * 2));
-        const out = document.createElement("canvas");
-        out.width = w;
-        out.height = hh;
-        out.getContext("2d").drawImage(cv, x0, y0, w, hh, 0, 0, w, hh);
-        const blob = await new Promise((res) => out.toBlob(res, "image/png"));
-        const buf = await blob.arrayBuffer();
+        let img;
+        if (stampMode) {
+          img = await stamp();
+          if (!img) return;
+        } else {
+          const c = cropDrawing();
+          if (!c) return toast("Hãy ký vào ô trước");
+          img = { ...(await toPng(c)), sig: true };
+        }
         close();
-        if (mode !== "annot") setMode("annot");
-        tool = "image";
-        pendingImage = { buf, w, h: hh, sig: true };
-        renderTray();
-        toast("Chạm vào trang để đặt chữ ký");
-      } }, "Chèn chữ ký"),
+        deliverImage(img);
+      } }, stampMode ? "Tạo dấu ký" : "Chèn chữ ký"),
       h("button", { class: "pill ghost", onclick: () => {
         ctx.clearRect(0, 0, cv.width, cv.height);
         bb = null;
-      } }, "Xóa"),
+      } }, "Xóa chữ ký tay"),
       h("button", { class: "pill ghost", onclick: close }, "Hủy"),
     ]);
+    if (stampMode) setTimeout(() => nameIn.focus(), 80);
   }
 
   function copySelection() {

@@ -63,6 +63,12 @@ export class PdfEngine {
   shape(page, kind, o) {
     return this.call("shape", { page, kind, ...o });
   }
+  pageAnnots(page) {
+    return this.call("pageAnnots", { page });
+  }
+  updateAnnot(page, idx, o) {
+    return this.call("updateAnnot", { page, idx, ...o });
+  }
   annots() {
     return this.call("annots", {});
   }
