@@ -8,6 +8,12 @@ import { docs, newId } from "./store.js";
 
 const app = document.getElementById("app");
 const engine = new PdfEngine();
+let crashShown = false;
+engine.onCrash = () => {
+  if (crashShown) return;
+  crashShown = true;
+  toast("Bộ xử lý PDF bị dừng, có thể do file quá nặng. Hãy tải lại trang rồi mở lại file.");
+};
 
 const library = createLibrary({
   onOpen: (id) => openDoc(id),
@@ -100,8 +106,7 @@ async function openDoc(id) {
     const meta = await docs.get(id);
     const blob = await docs.blob(id);
     if (!meta || !blob) return toast("Không tìm thấy file này nữa");
-    const buf = await blob.arrayBuffer();
-    let info = await engine.open(buf);
+    let info = await engine.open(blob);
     let wrong = false;
     while (info.needsPassword) {
       const pw = await askPassword(wrong);

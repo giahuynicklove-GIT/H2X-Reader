@@ -9,7 +9,9 @@ import { onAccessChange, hasValidPass } from "./access.js";
 import { getPref, showSettings } from "./settings.js";
 import { showAccount } from "./account.js";
 
-const MAX_PIXELS = 14e6;
+// phones have far less memory for the canvas bitmaps than a PC
+const MAX_PIXELS =
+  typeof matchMedia === "function" && matchMedia("(pointer: coarse)").matches ? 6e6 : 14e6;
 const SWATCHES = [
   ["Đen", [0, 0, 0], "#111"],
   ["Đỏ", [0.9, 0.12, 0.12], "#e61f1f"],
@@ -687,7 +689,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       if (p.rendered !== z) {
         let s = z * dpr();
         if (pg.w * s * pg.h * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (pg.w * pg.h));
-        const r = await engine.render(i, s);
+        let r;
+        try {
+          r = await engine.render(i, s);
+        } catch (err) {
+          // out of memory on a big page: try once more at half the size
+          r = await engine.render(i, s / 2);
+        }
         if (gen !== renderGen) return;
         p.canvas.width = r.width;
         p.canvas.height = r.height;

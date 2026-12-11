@@ -110,6 +110,7 @@ const EN = {
   "Xong": "Done",
   // main
   "Chỉ mở được file PDF": "Only PDF files can be opened",
+  "Bộ xử lý PDF bị dừng, có thể do file quá nặng. Hãy tải lại trang rồi mở lại file.": "The PDF engine stopped, possibly because the file is too heavy. Reload the page and open the file again.",
   "Mật khẩu PDF": "PDF password",
   "Tài liệu có mật khẩu": "Password-protected document",
   "Mật khẩu chưa đúng. Thử lại.": "Wrong password. Try again.",

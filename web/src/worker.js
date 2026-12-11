@@ -3,11 +3,60 @@ import * as mupdf from "mupdf";
 
 let doc = null;
 
+// Reads a Blob on demand, so a big PDF is never copied into memory as a whole:
+// MuPDF asks for byte ranges and only the parts it needs (xref, the pages being viewed) are loaded.
+const CHUNK = 1 << 20; // 1 MB
+const MAX_CHUNKS = 24; // up to ~24 MB of read-ahead cache
+function blobStream(blob) {
+  const reader = new FileReaderSync();
+  const cache = new Map(); // chunk index -> Uint8Array, kept in least-recently-used order
+  const chunk = (k) => {
+    let c = cache.get(k);
+    if (c) {
+      cache.delete(k);
+      cache.set(k, c);
+      return c;
+    }
+    c = new Uint8Array(reader.readAsArrayBuffer(blob.slice(k * CHUNK, Math.min(blob.size, (k + 1) * CHUNK))));
+    cache.set(k, c);
+    if (cache.size > MAX_CHUNKS) cache.delete(cache.keys().next().value);
+    return c;
+  };
+  return new mupdf.Stream({
+    fileSize: () => blob.size,
+    read(memory, offset, length, position) {
+      if (position >= blob.size) return 0;
+      length = Math.min(length, blob.size - position);
+      if (length >= CHUNK) {
+        // a large read (an image, say) goes straight through without filling the cache
+        memory.set(new Uint8Array(reader.readAsArrayBuffer(blob.slice(position, position + length))), offset);
+        return length;
+      }
+      let done = 0;
+      while (done < length) {
+        const pos = position + done;
+        const c = chunk(Math.floor(pos / CHUNK));
+        const inChunk = pos % CHUNK;
+        const n = Math.min(length - done, c.length - inChunk);
+        if (n <= 0) break;
+        memory.set(c.subarray(inChunk, inChunk + n), offset + done);
+        done += n;
+      }
+      return done;
+    },
+    close() {
+      cache.clear();
+    },
+  });
+}
+
 function info() {
   const n = doc.countPages();
   const pages = [];
   for (let i = 0; i < n; i++) {
-    const b = doc.loadPage(i).getBounds();
+    const pg = doc.loadPage(i);
+    const b = pg.getBounds();
+    pg.destroy?.(); // free it now instead of waiting for the garbage collector
     pages.push({ w: b[2] - b[0], h: b[3] - b[1] });
   }
   let outline = [];
@@ -67,9 +116,20 @@ function edit(name, fn) {
 }
 
 const handlers = {
-  open({ buffer }) {
+  open({ blob, buffer }) {
     if (doc) doc.destroy?.();
-    doc = mupdf.Document.openDocument(buffer, "application/pdf");
+    doc = null;
+    if (blob && typeof FileReaderSync !== "undefined") {
+      try {
+        doc = mupdf.Document.openDocument(blobStream(blob), "application/pdf");
+      } catch (e) {
+        doc = null; // fall back to loading the whole file below
+      }
+    }
+    if (!doc) {
+      if (!buffer) buffer = new FileReaderSync().readAsArrayBuffer(blob);
+      doc = mupdf.Document.openDocument(buffer, "application/pdf");
+    }
     if (doc.needsPassword()) return { needsPassword: true };
     return opened();
   },
@@ -91,11 +151,16 @@ const handlers = {
     const pix = new mupdf.Pixmap(mupdf.ColorSpace.DeviceRGB, [x0, y0, x1, y1], true);
     pix.clear(255);
     const dev = new mupdf.DrawDevice(matrix, pix);
-    p.run(dev, mupdf.Matrix.identity);
-    dev.close();
+    try {
+      p.run(dev, mupdf.Matrix.identity);
+      dev.close();
+    } finally {
+      dev.destroy?.();
+    }
     const data = new Uint8ClampedArray(pix.getPixels()); // copy out of WASM memory
     const out = { width: pix.getWidth(), height: pix.getHeight(), data: data.buffer };
     pix.destroy?.();
+    p.destroy?.();
     return { result: out, transfer: [out.data] };
   },
 
@@ -113,6 +178,7 @@ const handlers = {
       }
     }
     st.destroy?.();
+    p.destroy?.();
     return lines;
   },
 
@@ -342,6 +408,8 @@ const handlers = {
     const pix = p.toPixmap(mupdf.Matrix.scale(s, s), mupdf.ColorSpace.DeviceRGB, false, false);
     const png = pix.asJPEG(70, false);
     const copy = new Uint8Array(png).slice();
+    pix.destroy?.();
+    p.destroy?.();
     return { result: copy.buffer, transfer: [copy.buffer] };
   },
 };
@@ -349,7 +417,7 @@ const handlers = {
 self.onmessage = async (e) => {
   const { id, type, args } = e.data;
   try {
-    const r = handlers[type](args || {});
+    const r = await handlers[type](args || {});
     if (r && r.transfer) self.postMessage({ id, ok: true, result: r.result }, r.transfer);
     else self.postMessage({ id, ok: true, result: r });
   } catch (err) {

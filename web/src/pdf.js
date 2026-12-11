@@ -18,6 +18,7 @@ export class PdfEngine {
     this.worker.onerror = (e) => {
       for (const p of this.pending.values()) p.reject(new Error(e.message || "Worker error"));
       this.pending.clear();
+      this.onCrash?.(e);
     };
   }
 
@@ -30,8 +31,9 @@ export class PdfEngine {
     });
   }
 
-  open(buffer) {
-    return this.call("open", { buffer }, [buffer]);
+  // pass the Blob itself: the worker reads it in pieces instead of holding the whole file in memory
+  open(blob) {
+    return this.call("open", { blob });
   }
   password(password) {
     return this.call("password", { password });
