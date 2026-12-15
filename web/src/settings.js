@@ -72,6 +72,11 @@ export function showSettings(hooks = {}) {
       hooks.onClearRecent && h("button", { onclick: async () => { close(); await hooks.onClearRecent?.(); } }, [h("span", { html: icon.trash }), "Xóa danh sách gần đây"]),
     ]),
     h("p", {}, "H2X Reader web · MuPDF engine · v0.2"),
+    h("p", { class: "about" }, [
+      h("a", { href: "https://github.com/giahuynicklove-GIT/h2x-reader", target: "_blank", rel: "noopener" }, "Mã nguồn (AGPL-3.0)"),
+      " · ",
+      h("a", { href: "/privacy.html", target: "_blank", rel: "noopener" }, "Chính sách quyền riêng tư"),
+    ]),
     h("button", { class: "pill ghost", onclick: close }, "Đóng"),
   ]);
 }

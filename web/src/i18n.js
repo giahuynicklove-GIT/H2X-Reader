@@ -36,6 +36,8 @@ const EN = {
   "Mở PDF": "Open PDF",
   "Tài khoản GHM": "GHM account",
   "Xóa danh sách gần đây": "Clear recent list",
+  "Mã nguồn (AGPL-3.0)": "Source code (AGPL-3.0)",
+  "Chính sách quyền riêng tư": "Privacy policy",
   "Đã xóa danh sách gần đây": "Recent list cleared",
   "Mới mở gần nhất": "Recently opened",
   "Tên A → Z": "Name A → Z",

@@ -11,7 +11,7 @@ const files = [];
     else files.push(relative(dist, p).split("\\").join("/"));
   }
 })(dist);
-const list = files.filter((f) => f !== "sw.js" && f !== "precache.json");
+const list = files.filter((f) => f !== "sw.js" && f !== "precache.json" && !f.startsWith("screenshots/")); // store screenshots are not needed offline
 const build = Date.now().toString(36);
 writeFileSync(join(dist, "precache.json"), JSON.stringify(["./", ...list.map((f) => "./" + f)]));
 const swPath = join(dist, "sw.js");

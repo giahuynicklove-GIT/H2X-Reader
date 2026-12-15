@@ -1,12 +1,21 @@
 {
+  "id": "/",
   "name": "H2X Reader",
   "short_name": "H2X Reader",
-  "description": "PDF reader by H2X Studio",
+  "description": "Fast PDF reader and annotator with presentation mode, by H2X Studio.",
+  "lang": "en",
+  "dir": "ltr",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
+  "orientation": "any",
+  "background_color": "#08090A",
   "theme_color": "#08090A",
+  "categories": [
+    "productivity",
+    "utilities",
+    "business"
+  ],
   "icons": [
     {
       "src": "icon-192.png",
@@ -35,6 +44,25 @@
           ".pdf"
         ]
       }
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "focus-existing"
+  },
+  "screenshots": [
+    {
+      "src": "screenshots/reading.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Read, search and annotate PDFs"
+    },
+    {
+      "src": "screenshots/presentation.png",
+      "sizes": "1920x1080",
+      "type": "image/png",
+      "form_factor": "wide",
+      "label": "Presentation mode with zoom"
     }
   ]
 }
