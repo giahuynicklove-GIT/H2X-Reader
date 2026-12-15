@@ -2620,6 +2620,72 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       paint(-1, i - 1);
     };
 
+    /* zoom: pinch / Ctrl+wheel / + - keys. The current slide is scaled with a CSS transform and,
+       once the gesture settles, re-rendered at a higher resolution so it stays sharp. */
+    const ZMAX = 5;
+    let z = 1, tx = 0, ty = 0, sharpened = false, sharpTimer = 0;
+    const cvNow = () => slots[0].firstChild;
+    const badge = h("button", { class: "pzoom hidden", onpointerdown: (e) => e.stopPropagation(), onclick: () => resetZoom(true) }, "100%");
+    ov.append(badge);
+    const clampPan = () => {
+      const cv = cvNow();
+      const mx = Math.max(0, (cv.offsetWidth * z - ov.clientWidth) / 2);
+      const my = Math.max(0, (cv.offsetHeight * z - ov.clientHeight) / 2);
+      tx = Math.min(mx, Math.max(-mx, tx));
+      ty = Math.min(my, Math.max(-my, ty));
+    };
+    const applyZoom = () => {
+      cvNow().style.transform = z > 1 ? `translate3d(${tx}px,${ty}px,0) scale(${z})` : "";
+      badge.classList.toggle("hidden", z <= 1);
+      badge.textContent = Math.round(z * 100) + "%";
+      ov.style.cursor = z > 1 ? "grab" : "";
+    };
+    const sharpen = async () => {
+      if (z <= 1.05 || !info) return;
+      const idx = i;
+      const pg = info.pages[idx];
+      const fit = Math.min(innerWidth / pg.w, innerHeight / pg.h);
+      let s = fit * Math.min(window.devicePixelRatio || 1, 2) * z;
+      if (pg.w * s * pg.h * s > MAX_PIXELS) s = Math.sqrt(MAX_PIXELS / (pg.w * pg.h));
+      const my = ++tokens[0];
+      try {
+        const r = await engine.render(idx, s);
+        if (my !== tokens[0] || idx !== i || z <= 1.05) return;
+        const cv = cvNow();
+        cv.width = r.width;
+        cv.height = r.height;
+        cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(r.data), r.width, r.height), 0, 0);
+        sharpened = true;
+      } catch (e) {}
+    };
+    const sharpenLater = () => {
+      clearTimeout(sharpTimer);
+      sharpTimer = setTimeout(sharpen, 260);
+    };
+    const resetZoom = (repaint) => {
+      clearTimeout(sharpTimer);
+      const had = z > 1;
+      z = 1; tx = 0; ty = 0;
+      if (had) applyZoom();
+      if (sharpened) {
+        sharpened = false;
+        if (repaint) paint(0, i); // back to the normal-size bitmap
+      }
+    };
+    const zoomAt = (nz, cx, cy) => {
+      nz = Math.min(ZMAX, nz);
+      if (nz <= 1.02) return resetZoom(true);
+      const k = nz / z;
+      const ox = cx - ov.clientWidth / 2;
+      const oy = cy - ov.clientHeight / 2;
+      tx = ox - (ox - tx) * k;
+      ty = oy - (oy - ty) * k;
+      z = nz;
+      clampPan();
+      applyZoom();
+      sharpenLater();
+    };
+
     let busy = false;
     const go = (d) => {
       const n = i + d;
@@ -2632,6 +2698,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
         }
         return;
       }
+      if (z > 1) resetZoom(false);
       const finish = () => {
         // rotate the three slots so the one we moved to becomes "current"
         const old = slots;
@@ -2654,6 +2721,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     const exit = (fromPop) => {
       if (ended) return;
       ended = true;
+      clearTimeout(sharpTimer);
       removeEventListener("keydown", onKey);
       removeEventListener("popstate", onPop);
       removeEventListener("resize", onResize);
@@ -2671,23 +2739,71 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
       else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
       else if (e.key === "Escape") exit(false);
+      else if (e.key === "+" || e.key === "=") zoomAt(z * 1.25, ov.clientWidth / 2, ov.clientHeight / 2);
+      else if (e.key === "-" || e.key === "_") zoomAt(z / 1.25, ov.clientWidth / 2, ov.clientHeight / 2);
+      else if (e.key === "0") resetZoom(true);
     };
     const onPop = () => exit(true); // the browser/phone Back button
     const onFs = () => { if (!document.fullscreenElement) exit(false); };
-    const onResize = () => { layout(0, false); paintAll(); };
+    const onResize = () => { resetZoom(false); layout(0, false); paintAll(); };
     addEventListener("keydown", onKey);
     addEventListener("popstate", onPop);
     addEventListener("resize", onResize);
     document.addEventListener("fullscreenchange", onFs);
 
-    // touch / mouse: drag follows the finger
+    // touch / mouse: drag follows the finger; two fingers pinch-zoom; a zoomed page is panned
     let drag = null;
+    let pan = null;
+    let pinch = null;
+    let blockSingle = false; // after a pinch, the remaining finger must not turn into a swipe
+    const pts = new Map();
+    const mid = () => {
+      const [a, b] = [...pts.values()];
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+    };
     ov.addEventListener("pointerdown", (e) => {
-      if (busy) return;
-      drag = { x: e.clientX, t: performance.now(), dx: 0, moved: false };
-      ov.setPointerCapture?.(e.pointerId);
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try { ov.setPointerCapture?.(e.pointerId); } catch (err) {}
+      if (pts.size === 2) {
+        drag = null;
+        pan = null;
+        layout(0, false);
+        const m = mid();
+        pinch = { z0: z, d0: m.d, x: m.x, y: m.y };
+        blockSingle = true;
+        return;
+      }
+      if (busy || blockSingle) return;
+      if (z > 1) {
+        pan = { x: e.clientX, y: e.clientY, tx, ty };
+        ov.style.cursor = "grabbing";
+      } else drag = { x: e.clientX, t: performance.now(), dx: 0, moved: false };
     });
     ov.addEventListener("pointermove", (e) => {
+      if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pinch && pts.size >= 2) {
+        const m = mid();
+        const nz = Math.max(1, Math.min(ZMAX, pinch.z0 * (m.d / pinch.d0)));
+        // keep the point between the fingers where it was, and follow the fingers' movement
+        const ox = pinch.x - ov.clientWidth / 2;
+        const oy = pinch.y - ov.clientHeight / 2;
+        const k = nz / z;
+        tx = ox - (ox - tx) * k + (m.x - pinch.x);
+        ty = oy - (oy - ty) * k + (m.y - pinch.y);
+        z = nz;
+        pinch.x = m.x;
+        pinch.y = m.y;
+        clampPan();
+        applyZoom();
+        return;
+      }
+      if (pan) {
+        tx = pan.tx + (e.clientX - pan.x);
+        ty = pan.ty + (e.clientY - pan.y);
+        clampPan();
+        applyZoom();
+        return;
+      }
       if (!drag) return;
       let dx = e.clientX - drag.x;
       if (Math.abs(dx) > 8) drag.moved = true;
@@ -2715,8 +2831,48 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
         }
       } else layout(0, animate); // not far enough: snap back
     };
-    ov.addEventListener("pointerup", release);
-    ov.addEventListener("pointercancel", () => { drag = null; layout(0, animate); });
+    const up = (e) => {
+      pts.delete(e.pointerId);
+      if (pinch && pts.size < 2) {
+        pinch = null;
+        if (z < 1.02) resetZoom(true);
+        else sharpenLater();
+      }
+      if (pts.size === 0) blockSingle = false;
+      if (pan) {
+        pan = null;
+        ov.style.cursor = z > 1 ? "grab" : "";
+        return;
+      }
+      release(e);
+    };
+    ov.addEventListener("pointerup", up);
+    ov.addEventListener("pointercancel", (e) => {
+      pts.delete(e.pointerId);
+      if (pts.size === 0) blockSingle = false;
+      pinch = null;
+      drag = null;
+      pan = null;
+      if (z > 1) sharpenLater();
+      else layout(0, animate);
+    });
+    // PC: Ctrl+wheel (also a trackpad pinch) zooms at the pointer; the wheel pans while zoomed
+    ov.addEventListener(
+      "wheel",
+      (e) => {
+        e.preventDefault();
+        if (e.ctrlKey || e.metaKey) {
+          const speed = Math.abs(e.deltaY) >= 50 ? 0.002 : 0.01; // mouse wheel vs. trackpad pinch
+          zoomAt(z * Math.exp(-e.deltaY * speed), e.clientX, e.clientY);
+        } else if (z > 1) {
+          tx -= e.deltaX;
+          ty -= e.deltaY;
+          clampPan();
+          applyZoom();
+        }
+      },
+      { passive: false }
+    );
 
     layout(0, false);
     paintAll();
