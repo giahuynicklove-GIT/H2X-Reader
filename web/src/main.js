@@ -5,6 +5,7 @@ import { createViewer } from "./viewer.js";
 import { requireAdvanced } from "./account.js";
 import { initAccess } from "./access.js";
 import { docs, newId } from "./store.js";
+import { initAndroid } from "./android.js";
 
 const app = document.getElementById("app");
 const engine = new PdfEngine();
@@ -162,6 +163,9 @@ if ("launchQueue" in window) {
     if (files.length) addFiles(files);
   });
 }
+
+// Android app shell (no-op in a browser)
+initAndroid(addFiles);
 
 initAccess();
 library.load();

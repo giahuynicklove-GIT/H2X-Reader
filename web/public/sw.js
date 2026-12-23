@@ -33,6 +33,7 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/ghm/")) return; // login/access calls always go to the network
+  if (url.pathname.startsWith("/__android_file/")) return; // files handed over by the Android app shell
   e.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
