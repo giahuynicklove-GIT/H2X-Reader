@@ -225,6 +225,7 @@ svg { display: block; }
 .tool-pen .page { touch-action: none; }
 .tool-pen .tl, .tool-place .tl { pointer-events: none; }
 .tool-pen .scroller { touch-action: none; }
+@media (pointer: coarse) { .tool-markup .scroller, .tool-markup .page { touch-action: none; } }
 canvas.draw { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 textarea.field.ta { height: auto; padding: 12px 16px; resize: vertical; font-family: inherit; }
 
@@ -407,3 +408,12 @@ img.ph { width: 100%; height: 100%; object-fit: cover; display: block; border-ra
 
 .sheet p.about a { color: var(--orange); text-decoration: none; }
 .sheet p.about a:hover { text-decoration: underline; }
+
+/* bigger grab handles on touch screens */
+@media (pointer: coarse) {
+  .ed .hd { width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 6px; }
+  .ed .hd.ep { width: 26px; height: 26px; margin: -13px 0 0 -13px; }
+  .ed .selbox { border-width: 2px; }
+  .ed .selhit { stroke-width: 28; }
+}
+.opts .rc { min-width: 120px; }

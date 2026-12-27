@@ -82,8 +82,10 @@ function showLogin({ onDone, expired } = {}) {
       toast("Đã mở khóa bản nâng cao");
       onDone?.();
     };
+    // the Android app shell cannot complete Google's pop-up sign-in, so there only email + password is offered
+    const inApp = !!window.H2XAndroid;
     const gbox = h("div", { class: "gbox" });
-    loadGis()
+    (inApp ? Promise.reject(new Error("in-app")) : loadGis())
       .then(() => {
         google.accounts.id.initialize({
           client_id: GOOGLE_CLIENT_ID,
@@ -118,7 +120,7 @@ function showLogin({ onDone, expired } = {}) {
       pass,
       err,
       btn,
-      h("div", { class: "or" }, "hoặc"),
+      inApp ? h("p", { class: "hint" }, "Trong ứng dụng, đăng nhập bằng email và mật khẩu GHM.") : h("div", { class: "or" }, "hoặc"),
       gbox,
       h("button", { class: "pill ghost", onclick: close }, "Đóng"),
     ];

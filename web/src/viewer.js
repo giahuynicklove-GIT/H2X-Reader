@@ -27,7 +27,12 @@ const TOOLS = {
     ["highlight", "Tô sáng", "marker"],
     ["underline", "Gạch chân", "underline"],
     ["strike", "Gạch ngang", "strike"],
+    ["squiggly", "Gạch sóng", "ic:squiggly"],
     ["note", "Ghi chú", "note"],
+    ["shape", "Hình / Mũi tên", "ic:shapes"],
+    ["sticky", "Ghi chú dán", "ic:note"],
+    ["stamp", "Con dấu", "ic:stamp"],
+    ["link", "Liên kết", "ic:link"],
   ],
   edit: [
     ["image", "Ảnh", "image"],
@@ -57,7 +62,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
   let snapOn = false;
   let night = false;
   let stroke = null;
-  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, squiggly: 1, note: 0, shape: 1, sticky: 3 }, penWidth: 3, opacity: 1, noteSize: 14, shape: "rect", shapeWidth: 2, stamp: 0, head: "none" };
+  let mkDrag = null; // a finger dragged across text while a markup tool is open
+  const opt = { color: { pen: 1, highlight: 3, underline: 1, strike: 1, squiggly: 1, note: 3, shape: 1, sticky: 3 }, penWidth: 3, opacity: 1, noteSize: 14, shape: "rect", shapeWidth: 2, stamp: 0, head: "none" };
   const STAMPS = [["ĐÃ DUYỆT", "#1f9d55"], ["TỪ CHỐI", "#d62828"], ["NHÁP", "#2673f2"], ["BẢO MẬT", "#d62828"], ["ĐÃ GỬI", "#ff6a00"]];
   const SHAPES = [["rect", "Chữ nhật"], ["ellipse", "Elip"], ["line", "Đường thẳng"], ["arrow", "Mũi tên"]];
   const near = new Set();
@@ -825,10 +831,24 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
 
   let pinch = null;
   const dist = (t) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const mid = (t) => [(t[0].clientX + t[1].clientX) / 2, (t[0].clientY + t[1].clientY) / 2];
   scroller.addEventListener(
     "touchstart",
     (e) => {
-      if (e.touches.length === 2) pinch = { d: dist(e.touches), z: zoom };
+      if (e.touches.length === 2) {
+        // a second finger means "move the page", so a stroke / tap that the first finger started is dropped
+        if (stroke) {
+          stroke.canvas?.remove();
+          stroke.box?.remove();
+          stroke = null;
+        }
+        if (mkDrag) {
+          mkDrag = null;
+          getSelection()?.removeAllRanges();
+        }
+        const [mx, my] = mid(e.touches);
+        pinch = { d: dist(e.touches), z: zoom, mx, my };
+      }
     },
     { passive: true }
   );
@@ -838,9 +858,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       if (pinch && e.touches.length === 2) {
         e.preventDefault();
         const r = scroller.getBoundingClientRect();
-        const cx = (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left;
-        const cy = (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top;
-        setZoom(pinch.z * (dist(e.touches) / pinch.d), cx, cy);
+        const [mx, my] = mid(e.touches);
+        // two fingers also drag the page (needed while a tool blocks the normal one-finger scroll)
+        scroller.scrollLeft += pinch.mx - mx;
+        scroller.scrollTop += pinch.my - my;
+        pinch.mx = mx;
+        pinch.my = my;
+        setZoom(pinch.z * (dist(e.touches) / pinch.d), mx - r.left, my - r.top);
       }
     },
     { passive: false }
@@ -1027,6 +1051,14 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     }
     if (sel) {
       const out = [og("Đang chọn", h("span", { class: "hint strong" }, SEL_NAMES[sel.type] || sel.type))];
+      if (sel.type === "FreeText") {
+        out.push(og("Chữ", h("button", { class: "chip on", onclick: editNoteText }, "Sửa chữ")));
+        out.push(og("Màu nền", noteFillRow(sel)));
+        out.push(og("Cỡ chữ", rangeOpt(8, 40, Math.round(sel.size || 12), null, (v) => applySel({ size: v }))));
+        out.push(og("Kích thước", h("span", { class: "hint" }, "Kéo khung để dời, kéo góc để đổi cỡ")));
+        out.push(og("Thao tác", delBtn()));
+        return out;
+      }
       if (sel.color) {
         out.push(og("Màu", swRow(sel.color, (c) => applySel({ color: c }))));
         out.push(og("Độ dày", rangeOpt(1, 14, Math.round(sel.width || 2), null, (v) => applySel({ width: v }))));
@@ -1061,6 +1093,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
   }
 
   function optionNodes() {
+    if (sel) return selNodes();
     if (!tool) return [];
     if (tool === "image") return [h("span", { class: "hint" }, pendingImage ? "Chạm vào trang để đặt ảnh" : "Chọn một ảnh…"), h("button", { class: "chip", onclick: pickImage }, "Chọn ảnh khác")];
     if (tool === "link") return [h("span", { class: "hint" }, "Kéo chọn vùng trên trang để gắn liên kết")];
@@ -1076,10 +1109,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
         h("div", { class: "swatches" }, SHAPES.map(([k, label]) => h("button", { class: "chip" + (opt.shape === k ? " on" : ""), onclick: () => { opt.shape = k; renderTray(); } }, label))),
         swatchRow("shape"),
         rangeCtl("Độ dày", 1, 12, opt.shapeWidth, (v) => (opt.shapeWidth = v)),
+        ...(opt.shape === "line" || opt.shape === "arrow" ? [headChips(opt.head, (k) => { opt.head = k; renderTray(); })] : []),
+        h("span", { class: "hint" }, "Kéo trên trang để vẽ"),
       ];
     }
     if (!["pen", "highlight", "underline", "strike", "squiggly", "note"].includes(tool)) return [];
     const out = [swatchRow(tool)];
+    if (isMarkupTool(tool) && coarse) out.push(h("span", { class: "hint" }, "Kéo ngón tay qua chữ để đánh dấu · 2 ngón để cuộn"));
     if (tool === "pen") out.push(rangeCtl("Độ dày", 1, 14, opt.penWidth, (v) => (opt.penWidth = v)));
     if (tool === "highlight") out.push(rangeCtl("Độ đậm", 20, 100, Math.round(opt.opacity * 100), (v) => (opt.opacity = v / 100)));
     if (tool === "note") out.push(rangeCtl("Cỡ chữ", 9, 40, opt.noteSize, (v) => (opt.noteSize = v)));
@@ -1114,8 +1150,9 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       optsRow.classList.add("hidden");
       return;
     }
-    for (const [key, label, ic] of TOOLS[mode]) {
-      tray.append(h("button", { class: "tb" + (tool === key ? " on" : ""), onclick: () => setTool(key) }, [h("span", { html: icon[ic] }), label]));
+    for (const [key, label, ik] of TOOLS[mode]) {
+      const svg = ik.startsWith("ic:") ? ic[ik.slice(3)] : icon[ik];
+      tray.append(h("button", { class: "tb" + (tool === key ? " on" : ""), onclick: () => setTool(key) }, [h("span", { html: svg }), label]));
     }
     const nodes = optionNodes();
     optsRow.classList.toggle("hidden", !nodes.length);
@@ -1133,6 +1170,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
   }
 
   const colorOf = (t) => SWATCHES[opt.color[t] ?? 0][1];
+  const pastel = (c) => c.map((v) => 1 - (1 - v) * 0.3); // light fill of a swatch colour, so dark text stays readable
+  const NOTE_INK = [0.1, 0.1, 0.1];
 
   /* ------------------------------------------------- tools: edit actions */
   function setUndo(r) {
@@ -1256,6 +1295,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     if (!mode || !tool) return;
     const pe = e.target.closest(".page");
     if (!pe) return;
+    const hadSel = !!sel;
     if (sel) clearSel();
     const i = +pe.dataset.i;
     if (tool === "pen") {
@@ -1264,7 +1304,9 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       stroke = { i, pe, pts: [ptOf(e, pe)], canvas: drawCanvas(pe), id: e.pointerId };
       paintStroke();
     } else if (tool === "note" || tool === "image" || tool === "sticky" || tool === "stamp") {
-      stroke = { i, pe, place: true, x: e.clientX, y: e.clientY, id: e.pointerId };
+      stroke = { i, pe, place: true, hadSel, x: e.clientX, y: e.clientY, id: e.pointerId };
+    } else if (isMarkupTool(tool) && e.pointerType !== "mouse") {
+      mkDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, start: caretAt(e.clientX, e.clientY), moved: false };
     } else if (tool === "link" || tool === "shape") {
       e.preventDefault();
       pe.setPointerCapture(e.pointerId);
@@ -1274,7 +1316,41 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     }
   });
 
+  const isMarkupTool = (t) => t === "highlight" || t === "underline" || t === "strike" || t === "squiggly";
+  // text position under a fingertip (nudged up / down a little so a gap between lines still finds text)
+  function caretAt(x, y) {
+    if (!document.caretRangeFromPoint) return null;
+    for (const dy of [0, -5, 5, -10, 10]) {
+      const r = document.caretRangeFromPoint(x, y + dy);
+      if (r && r.startContainer.nodeType === 3 && r.startContainer.parentElement?.closest(".tl")) return r;
+    }
+    return null;
+  }
+  function dragMark(e) {
+    const d = mkDrag;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    const c = caretAt(e.clientX, e.clientY);
+    if (!c) return;
+    if (!d.start) {
+      d.start = c;
+      return;
+    }
+    d.moved = true;
+    getSelection().setBaseAndExtent(d.start.startContainer, d.start.startOffset, c.startContainer, c.startOffset);
+  }
+  const endMark = (e) => {
+    if (!mkDrag || mkDrag.id !== e.pointerId) return;
+    const d = mkDrag;
+    mkDrag = null;
+    if (!d.moved) return;
+    clearTimeout(selTimer);
+    onSelectionSettled(); // lifting the finger applies the mark
+  };
+  window.addEventListener("pointerup", endMark);
+  window.addEventListener("pointercancel", endMark);
+
   pagesBox.addEventListener("pointermove", (e) => {
+    if (mkDrag && mkDrag.id === e.pointerId) return dragMark(e);
     if (!stroke || stroke.id !== e.pointerId || stroke.place) return;
     if (stroke.link && stroke.kind === "shape") return updateShapePreview(stroke, ptOf(e, stroke.pe));
     if (stroke.link) {
@@ -1319,8 +1395,18 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     }
     if (s.place) {
       if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > 8) return; // it was a scroll, not a tap
+      if (s.hadSel) return; // the first tap only drops the selection
       const [x, y] = ptOf(e, s.pe);
-      if (tool === "note") return placeNote(s.i, x, y);
+      if (tool === "note") {
+        // tapping a note that is already there selects it instead of making a new one
+        let list = [];
+        try {
+          list = (await engine.pageAnnots(s.i)).filter((a) => a.type === "FreeText");
+        } catch (err) {}
+        const hit = hitAnnot(list, [x, y], 7 / zoom);
+        if (hit) return setSel(asSel(s.i, hit));
+        return placeNote(s.i, x, y);
+      }
       if (tool === "sticky") return placeSticky(s.i, x, y);
       if (tool === "stamp") return placeStamp(s.i, x, y);
       return placeImage(s.i, x, y);
@@ -1384,16 +1470,13 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
         const text = ta.value.trim();
         if (!text) return close();
         close();
-        const size = opt.noteSize;
-        const lines = text.split("\n");
-        const w = Math.min(260, Math.max(70, Math.max(...lines.map((l) => l.length)) * size * 0.55 + 14));
-        const cpl = Math.max(4, Math.floor((w - 10) / (size * 0.55)));
-        const nl = lines.reduce((a, l) => a + Math.max(1, Math.ceil(l.length / cpl)), 0);
-        const hh = nl * size * 1.25 + 10;
         const pg = info.pages[i];
-        const x0 = Math.max(2, Math.min(pg.w - w - 2, x));
-        const y0 = Math.max(2, Math.min(pg.h - hh - 2, y));
-        await edit(() => engine.freetext(i, [x0, y0, x0 + w, y0 + hh], text, size, colorOf("note"), null), [i]);
+        const w = Math.min(220, pg.w * 0.55);
+        const x0 = Math.max(2, Math.min(pg.w - w - 2, x - w / 2));
+        const y0 = Math.max(2, y - 10);
+        // the height is worked out from the text; the new note is selected so it can be moved / resized at once
+        const ok = await edit(() => engine.freetext(i, [x0, y0, x0 + w, y0 + 20], text, opt.noteSize, NOTE_INK, pastel(colorOf("note")), true), [i]);
+        if (ok !== false) selectLast(i, "FreeText");
       } }, "Thêm ghi chú"),
       h("button", { class: "pill ghost", onclick: close }, "Hủy"),
     ]);
@@ -1433,7 +1516,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     if (s !== "None") return "both";
     return /closed/i.test(t) ? "closed" : "open";
   };
-  const SEL_NAMES = { Square: "Hình chữ nhật", Circle: "Elip", Line: "Đường thẳng / mũi tên", Stamp: "Ảnh / con dấu", FreeText: "Văn bản", Text: "Ghi chú dán" };
+  const SEL_NAMES = { Square: "Hình chữ nhật", Circle: "Elip", Line: "Đường thẳng / mũi tên", Stamp: "Ảnh / con dấu", FreeText: "Ghi chú", Text: "Ghi chú dán" };
   const sameColor = (a, b) => a && b && a.length === b.length && a.every((v, k) => Math.abs(v - b[k]) < 0.02);
 
   function edLayer(i) {
@@ -1595,19 +1678,22 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     width: a.width || null,
     ends: a.ends ? [a.ends.start, a.ends.end] : null,
     headKey: headKeyOf(a.ends),
+    text: a.text != null ? a.text : null,
+    size: a.size || null,
+    tcolor: a.tcolor || null,
   });
 
   function clearSel() {
     if (!sel) return;
     sel = null;
     dropSelEls();
-    renderRibbon();
+    renderTray();
   }
 
   function setSel(s) {
     sel = s;
     drawSel();
-    renderRibbon();
+    renderTray();
   }
 
   function drawSel(preview) {
@@ -1666,6 +1752,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       return;
     }
     const box = h("div", { class: "selbox" });
+    if (preview && s.type === "FreeText" && s.color) box.style.background = cssRgb(s.color) + "";
     place(box, s.rect);
     box.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "move", rect: s.rect, update: live, end: commit }));
     add(box);
@@ -1673,7 +1760,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       for (const c of CORNERS) {
         const hd = h("div", { class: "hd " + c });
         cornerPos(hd, c, s.rect);
-        hd.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "resize", corner: c, rect: s.rect, lock: s.type === "Stamp", update: live, end: commit }));
+        hd.addEventListener("pointerdown", (e) => gesture(e, { i: s.i, kind: "resize", corner: c, rect: s.rect, lock: s.type === "Stamp", min: s.type === "FreeText" ? 36 : 6, update: live, end: commit }));
         add(hd);
       }
     }
@@ -1689,7 +1776,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
       if (!a) return clearSel();
       sel = asSel(s.i, a);
       drawSel();
-      renderRibbon();
+      renderTray();
     } catch (e) {}
   }
 
@@ -1706,12 +1793,60 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
     if (!s) return;
     if (o.color) s.color = o.color;
     if (o.width) s.width = o.width;
+    if (o.text != null) s.text = o.text;
+    if (o.size) s.size = o.size;
+    if (o.tcolor) s.tcolor = o.tcolor;
     if (o.ends) {
       s.ends = o.ends;
       s.headKey = HEADS.find((x) => x[3][0] === o.ends[0] && x[3][1] === o.ends[1])?.[0] || "none";
     }
-    renderRibbon();
+    renderTray();
     return edit(() => engine.updateAnnot(s.i, s.idx, o), [s.i]);
+  }
+
+  // edit the words of the selected note
+  function editNoteText() {
+    const s = sel;
+    if (!s || s.type !== "FreeText") return;
+    const ta = h("textarea", { class: "field ta", rows: 5, placeholder: "Nội dung ghi chú…" });
+    ta.value = s.text || "";
+    sheet((close) => [
+      h("h2", {}, "Sửa ghi chú"),
+      ta,
+      h("button", { class: "pill", onclick: () => {
+        const t = ta.value.trim();
+        close();
+        if (t && t !== s.text && sel === s) applySel({ text: t });
+      } }, "Lưu"),
+      h("button", { class: "pill ghost", onclick: close }, "Hủy"),
+    ]);
+    setTimeout(() => ta.focus(), 80);
+  }
+
+  // controls for the selected annotation: shared by the phone options row and the desktop ribbon bar
+  const noteFillRow = (s) => {
+    const sw = h("div", { class: "swatches" });
+    SWATCHES.forEach(([name, c, css]) => sw.append(h("button", { class: "sw2" + (sameColor(s.color, pastel(c)) ? " on" : ""), title: name, "aria-label": name, style: `background:${css}`, onclick: () => applySel({ color: pastel(c) }) })));
+    return sw;
+  };
+  function selNodes() {
+    const s = sel;
+    const out = [h("span", { class: "hint strong" }, SEL_NAMES[s.type] || s.type)];
+    if (s.type === "FreeText") {
+      out.push(h("button", { class: "chip on", onclick: editNoteText }, "Sửa chữ"), noteFillRow(s));
+      out.push(h("span", { class: "hint" }, "Cỡ chữ"), rangeOpt(8, 40, Math.round(s.size || 12), null, (v) => applySel({ size: v })));
+    } else if (s.color) {
+      out.push(swatchPick(s.color, (c) => applySel({ color: c })));
+      out.push(h("span", { class: "hint" }, "Độ dày"), rangeOpt(1, 14, Math.round(s.width || 2), null, (v) => applySel({ width: v })));
+      if (s.type === "Line") out.push(headChips(s.headKey, (k) => applySel({ ends: headEnds(k) })));
+    } else if (s.type === "Stamp") out.push(h("span", { class: "hint" }, "Kéo ảnh để dời · kéo góc để đổi cỡ"));
+    out.push(delBtn());
+    return out;
+  }
+  function swatchPick(cur, pick) {
+    const sw = h("div", { class: "swatches" });
+    SWATCHES.forEach(([name, c, css]) => sw.append(h("button", { class: "sw2" + (sameColor(cur, c) ? " on" : ""), title: name, "aria-label": name, style: `background:${css}`, onclick: () => pick(c) })));
+    return sw;
   }
 
   function deleteSel() {
@@ -1752,7 +1887,8 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
   }
 
   pagesBox.addEventListener("click", async (e) => {
-    if (!isDesk() || tool || snapOn || ptr !== "select" || !info) return;
+    if (tool || snapOn || !info) return;
+    if (isDesk() ? ptr !== "select" : mode !== "annot") return; // on a phone, annotations are picked while the annotation bar is open
     if (performance.now() - lastGesture < 300) return;
     if (e.target.closest(".ed")) return;
     if (!mode && !hasValidPass()) return;
@@ -2330,6 +2466,7 @@ export function createViewer({ engine, onBack, onChanged, onMeta, onSaveCopy, re
   document.addEventListener("selectionchange", () => {
     if (root.classList.contains("hidden")) return;
     clearTimeout(selTimer);
+    if (mkDrag) return; // still dragging: wait for the finger to lift
     selTimer = setTimeout(onSelectionSettled, coarse ? 650 : 260);
   });
 

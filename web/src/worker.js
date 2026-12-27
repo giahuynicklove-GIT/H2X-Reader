@@ -115,6 +115,98 @@ function edit(name, fn) {
   }
 }
 
+/* ---- framed notes (FreeText with a border and a filled background).
+   MuPDF's own FreeText appearance uses Helvetica, which drops Vietnamese letters, so the appearance is drawn here
+   with Montserrat instead. The note keeps its text in /Contents, text size + colour in /DA and the fill in /C. */
+let ftFont = null;
+let ftFontTried = false;
+async function loadFtFont() {
+  if (ftFont || ftFontTried) return;
+  ftFontTried = true;
+  try {
+    const r = await fetch("/fonts/Montserrat-Regular.ttf");
+    if (r.ok) ftFont = new mupdf.Font("Montserrat", new Uint8Array(await r.arrayBuffer()));
+  } catch (e) {}
+}
+const FT_PAD = 5;
+const FT_LEAD = 1.25;
+const rgb3 = (c) => (!c || !c.length ? [0, 0, 0] : c.length === 1 ? [c[0], c[0], c[0]] : c.length >= 3 ? [c[0], c[1], c[2]] : [0, 0, 0]);
+const darker = (c) => c.map((v) => v * 0.55);
+
+function wrapText(text, size, w) {
+  const maxW = Math.max(10, w - 2 * FT_PAD);
+  const width = (str) => {
+    let t = 0;
+    for (const ch of str) t += ftFont.advanceGlyph(ftFont.encodeCharacter(ch)) * size;
+    return t;
+  };
+  const lines = [];
+  for (const para of String(text).split("\n")) {
+    let line = "";
+    const push = () => {
+      lines.push(line.replace(/\s+$/, ""));
+      line = "";
+    };
+    for (const tok of para.split(/(\s+)/)) {
+      if (!tok) continue;
+      if (width(line + tok) <= maxW) {
+        line += tok;
+        continue;
+      }
+      if (/^\s+$/.test(tok)) {
+        if (line.trim()) push();
+        continue;
+      }
+      if (line.trim()) push();
+      line = "";
+      if (width(tok) <= maxW) {
+        line = tok;
+        continue;
+      }
+      for (const ch of tok) {
+        if (width(line + ch) > maxW && line) push();
+        line += ch;
+      }
+    }
+    push();
+  }
+  return lines;
+}
+
+const ftHeight = (text, size, w) => wrapText(text, size, w).length * size * FT_LEAD + 2 * FT_PAD;
+
+// draws the framed note into the annotation's appearance stream
+function ftDraw(a, rect, text, size, tcol, fill) {
+  const w = rect[2] - rect[0];
+  const h = rect[3] - rect[1];
+  const list = new mupdf.DisplayList([0, 0, w, h]);
+  const dev = new mupdf.DisplayListDevice(list);
+  const cs = mupdf.ColorSpace.DeviceRGB;
+  const box = new mupdf.Path();
+  box.rect(0, 0, w, h);
+  dev.fillPath(box, false, mupdf.Matrix.identity, cs, fill, 1);
+  const frame = new mupdf.Path();
+  frame.rect(0.5, 0.5, w - 0.5, h - 0.5);
+  dev.strokePath(frame, new mupdf.StrokeState({ lineCap: "Butt", lineJoin: "Miter", lineWidth: 1, miterLimit: 10, dashPhase: 0, dashes: [] }), mupdf.Matrix.identity, cs, darker(fill), 1);
+  const t = new mupdf.Text();
+  wrapText(text, size, w).forEach((ln, k) => {
+    if (ln) t.showString(ftFont, [size, 0, 0, -size, FT_PAD, FT_PAD + size * (1 + FT_LEAD * k)], ln);
+  });
+  dev.fillText(t, mupdf.Matrix.identity, cs, tcol, 1);
+  dev.close();
+  a.setAppearanceFromDisplayList("N", null, mupdf.Matrix.identity, list);
+}
+
+// keeps a rectangle inside the page
+function inPage(pg, r) {
+  const b = pg.getBounds();
+  const w = r[2] - r[0];
+  const h = r[3] - r[1];
+  const x0 = Math.max(b[0], Math.min(b[2] - w, r[0]));
+  const y0 = Math.max(b[1], Math.min(b[3] - h, r[1]));
+  return [x0, y0, x0 + w, y0 + h];
+}
+
 const handlers = {
   open({ blob, buffer }) {
     if (doc) doc.destroy?.();
@@ -219,13 +311,28 @@ const handlers = {
     return undoState();
   },
 
-  freetext({ page, rect, text, size, color, bg }) {
+  // color = text colour, bg = fill; fit = work the height out from the text
+  async freetext({ page, rect, text, size, color, bg, fit }) {
+    await loadFtFont();
     edit("Text", (pdf) => {
-      const a = pdf.loadPage(page).createAnnotation("FreeText");
-      a.setRect(rect);
-      a.setDefaultAppearance("Helv", size || 12, color || [0, 0, 0]);
-      if (bg) a.setInteriorColor(bg);
+      const pg = pdf.loadPage(page);
+      const a = pg.createAnnotation("FreeText");
+      size = size || 12;
+      const tcol = color || [0, 0, 0];
+      a.setDefaultAppearance("Helv", size, tcol);
       a.setContents(text);
+      if (ftFont) {
+        const fill = bg || [1, 0.95, 0.6];
+        let r = rect.slice();
+        if (fit) r[3] = r[1] + ftHeight(text, size, r[2] - r[0]);
+        r = inPage(pg, r);
+        a.setColor(fill);
+        a.setRect(r);
+        ftDraw(a, r, text, size, tcol, fill);
+      } else {
+        a.setRect(rect);
+        if (bg) a.setColor(bg);
+      }
       a.update();
     });
     return undoState();
@@ -323,18 +430,51 @@ const handlers = {
           o.width = a.getBorderWidth();
         } catch (e) {}
       }
+      if (type === "FreeText") {
+        try {
+          const da = a.getDefaultAppearance();
+          o.text = a.getContents() || "";
+          o.size = da.size;
+          o.tcolor = rgb3(da.color);
+          o.color = rgb3(a.getColor()); // fill
+        } catch (e) {}
+      }
       out.push(o);
     });
     return out;
   },
 
-  updateAnnot({ page, idx, rect, line, color, width, ends, del }) {
+  // for a FreeText note: color = fill, tcolor = text colour
+  async updateAnnot({ page, idx, rect, line, color, width, ends, del, text, size, tcolor }) {
+    if (!del) await loadFtFont();
     edit(del ? "Delete annotation" : "Edit annotation", (pdf) => {
       const pg = pdf.loadPage(page);
       const a = pg.getAnnotations()[idx];
       if (!a) return;
       if (del) {
         pg.deleteAnnotation(a);
+        return;
+      }
+      if (a.getType() === "FreeText") {
+        const da = a.getDefaultAppearance();
+        const n = {
+          text: text != null ? text : a.getContents() || "",
+          size: size || da.size || 12,
+          tcol: tcolor || rgb3(da.color),
+          fill: color || rgb3(a.getColor()),
+          rect: rect || a.getRect(),
+        };
+        a.setDefaultAppearance("Helv", n.size, n.tcol);
+        a.setContents(n.text);
+        a.setColor(n.fill);
+        let r = n.rect;
+        if (ftFont) {
+          if (!rect && (text != null || size)) r = [r[0], r[1], r[2], Math.max(r[3], r[1] + ftHeight(n.text, n.size, r[2] - r[0]))];
+          r = inPage(pg, r);
+        }
+        a.setRect(r);
+        if (ftFont) ftDraw(a, r, n.text, n.size, n.tcol, n.fill);
+        a.update();
         return;
       }
       if (line) a.setLine(line[0], line[1]);

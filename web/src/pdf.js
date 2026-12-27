@@ -53,8 +53,8 @@ export class PdfEngine {
   ink(page, strokes, color, width, opacity) {
     return this.call("ink", { page, strokes, color, width, opacity });
   }
-  freetext(page, rect, text, size, color, bg) {
-    return this.call("freetext", { page, rect, text, size, color, bg });
+  freetext(page, rect, text, size, color, bg, fit) {
+    return this.call("freetext", { page, rect, text, size, color, bg, fit });
   }
   stamp(page, rect, image) {
     return this.call("stamp", { page, rect, image }, [image]);
