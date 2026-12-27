@@ -27,6 +27,12 @@ export function requireAdvanced(featureName, onDone) {
 }
 
 // Same Google OAuth client that GHM Platform itself uses for "Continue with Google".
+// pages of the GHM account portal (they open in the browser, outside the app)
+const GHM_REGISTER = "https://account.ghmplatform.com/register";
+const GHM_FORGOT = "https://account.ghmplatform.com/forgot-password";
+const GHM_LOGIN = "https://account.ghmplatform.com/login";
+const ext = (href, text, cls) => h("a", { href, target: "_blank", rel: "noopener", class: cls || "lnk" }, text);
+
 const GOOGLE_CLIENT_ID = "1079247279851-cen0qk9kapr409u4kbif02q0ntpmbdi8.apps.googleusercontent.com";
 let gisPromise = null;
 function loadGis() {
@@ -120,7 +126,13 @@ function showLogin({ onDone, expired } = {}) {
       pass,
       err,
       btn,
-      inApp ? h("p", { class: "hint" }, "Trong ứng dụng, đăng nhập bằng email và mật khẩu GHM.") : h("div", { class: "or" }, "hoặc"),
+      h("div", { class: "loginlinks" }, [ext(GHM_FORGOT, "Quên mật khẩu?"), ext(GHM_REGISTER, "Đăng ký GHM")]),
+      inApp
+        ? h("div", { class: "gapp" }, [
+            h("p", { class: "hint" }, "Tài khoản tạo bằng Google? Bấm “Quên mật khẩu?” để đặt mật khẩu, hoặc đăng nhập Google ở trang GHM, rồi tự quay lại app và nhập email, mật khẩu."),
+            ext(GHM_LOGIN, "Mở trang GHM", "pill ghost"),
+          ])
+        : h("div", { class: "or" }, "hoặc"),
       gbox,
       h("button", { class: "pill ghost", onclick: close }, "Đóng"),
     ];
