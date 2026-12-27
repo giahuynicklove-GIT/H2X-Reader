@@ -22,6 +22,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- back from the GHM sign-in page in the browser -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="h2xreader" android:host="auth" />
+            </intent-filter>
+
             <!-- "Open with..." from Zalo, Files, Gmail, ... -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

@@ -83,6 +83,8 @@ public class MainActivity extends Activity {
     private final Map<String, Uri> files = new HashMap<>();
     /** Not yet picked up by the page: {id, name}. */
     private final List<String[]> pending = new ArrayList<>();
+    /** Query string of h2xreader://auth?..., not yet picked up by the page. */
+    private volatile String pendingAuth;
 
     // current save/share transfer (one at a time)
     private OutputStream saveOut;
@@ -138,6 +140,7 @@ public class MainActivity extends Activity {
         handleIntent(intent);
         // the page is already running: tell it there is a new file
         web.evaluateJavascript("window.h2xAndroidFile&&window.h2xAndroidFile()", null);
+        web.evaluateJavascript("window.h2xAndroidAuth&&window.h2xAndroidAuth()", null);
     }
 
     @Override
@@ -311,6 +314,11 @@ public class MainActivity extends Activity {
     private void handleIntent(Intent in) {
         if (in == null) return;
         String action = in.getAction();
+        Uri data = in.getData();
+        if (data != null && "h2xreader".equals(data.getScheme())) { // back from the GHM sign-in page, not a file
+            pendingAuth = data.getEncodedQuery();
+            return;
+        }
         List<Uri> uris = new ArrayList<>();
         if (Intent.ACTION_VIEW.equals(action) && in.getData() != null) {
             uris.add(in.getData());
@@ -432,6 +440,13 @@ public class MainActivity extends Activity {
     // ---------------------------------------------------------------- the bridge (window.H2XAndroid)
 
     private class Bridge {
+        @JavascriptInterface
+        public String takeAuth() {
+            String q = pendingAuth;
+            pendingAuth = null;
+            return q == null ? "" : q;
+        }
+
         @JavascriptInterface
         public String takePending() {
             JSONArray arr = new JSONArray();

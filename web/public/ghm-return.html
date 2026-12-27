@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>H2X Reader</title>
+<style>
+  body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;box-sizing:border-box;background:#08090a;color:#e8e9ec;font-family:sans-serif}
+  a{display:inline-block;margin-top:16px;padding:14px 28px;border-radius:999px;background:#e8e9ec;color:#08090a;font-weight:700;text-decoration:none}
+</style>
+</head>
+<body>
+<main>
+  <h2>Đã đăng nhập GHM</h2>
+  <p>Nếu app chưa tự mở, bấm nút dưới.</p>
+  <a id="back" href="./">Quay lại H2X Reader</a>
+</main>
+<script>
+  // Hands the one-time code from GHM back to whoever started the sign-in (Android app or this website).
+  const q = new URLSearchParams(location.search);
+  const answer = new URLSearchParams({ ghmCode: q.get("ghmCode") || "", ghmState: q.get("ghmState") || "" });
+  const inApp = q.get("app") === "1";
+  const target = inApp
+    ? "intent://auth?" + answer + "#Intent;scheme=h2xreader;package=com.h2xstudio.reader.web;end"
+    : "./?" + answer;
+  document.getElementById("back").href = target;
+  if (q.get("ghmCode")) location.replace(target);
+</script>
+</body>
+</html>

@@ -3,6 +3,14 @@ import { tr, getLang } from "./i18n.js";
 import { h, icon, sheet, toast, fmtDate, fmtTime, fillAvatar } from "./ui.js";
 import * as access from "./access.js";
 
+/** Called when the GHM sign-in page hands the person back to the app. */
+export async function finishGhmReturn(query) {
+  const q = new URLSearchParams(query);
+  const r = await access.completeGhmLogin(q.get("ghmCode"), q.get("ghmState"));
+  toast(r.ok ? "Đã mở khóa bản nâng cao" : r.message);
+  return r;
+}
+
 export function isAdvanced() {
   return access.hasValidPass();
 }
@@ -90,6 +98,9 @@ function showLogin({ onDone, expired } = {}) {
     };
     // the Android app shell cannot complete Google's pop-up sign-in, so there only email + password is offered
     const inApp = !!window.H2XAndroid;
+    // an APK built before this change cannot receive the answer from the browser
+    const canReturn = !inApp || !!window.H2XAndroid.takeAuth;
+    const ghmBtn = h("button", { class: "pill ghost", onclick: async () => { await access.startGhmLogin(inApp); close(); } }, "Đăng nhập bằng trang GHM");
     const gbox = h("div", { class: "gbox" });
     (inApp ? Promise.reject(new Error("in-app")) : loadGis())
       .then(() => {
@@ -127,12 +138,15 @@ function showLogin({ onDone, expired } = {}) {
       err,
       btn,
       h("div", { class: "loginlinks" }, [ext(GHM_FORGOT, "Quên mật khẩu?"), ext(GHM_REGISTER, "Đăng ký GHM")]),
-      inApp
+      canReturn && ghmBtn,
+      !canReturn
         ? h("div", { class: "gapp" }, [
             h("p", { class: "hint" }, "Tài khoản tạo bằng Google? Bấm “Quên mật khẩu?” để đặt mật khẩu, hoặc đăng nhập Google ở trang GHM, rồi tự quay lại app và nhập email, mật khẩu."),
             ext(GHM_LOGIN, "Mở trang GHM", "pill ghost"),
           ])
-        : h("div", { class: "or" }, "hoặc"),
+        : inApp
+          ? h("p", { class: "hint" }, "Tài khoản tạo bằng Google? Dùng nút trên, đăng nhập xong app tự nhận.")
+          : h("div", { class: "or" }, "hoặc"),
       gbox,
       h("button", { class: "pill ghost", onclick: close }, "Đóng"),
     ];

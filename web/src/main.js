@@ -4,6 +4,7 @@ import { createLibrary } from "./library.js";
 import { createViewer } from "./viewer.js";
 import { requireAdvanced } from "./account.js";
 import { initAccess } from "./access.js";
+import { finishGhmReturn } from "./account.js";
 import { docs, newId } from "./store.js";
 import { initAndroid } from "./android.js";
 
@@ -165,9 +166,16 @@ if ("launchQueue" in window) {
 }
 
 // Android app shell (no-op in a browser)
-initAndroid(addFiles);
+// the GHM sign-in page sends back ?ghmCode=...&ghmState=...
+const accessReady = initAccess();
+const finishGhm = (query) => accessReady.then(() => finishGhmReturn(query));
+initAndroid(addFiles, finishGhm);
+if (new URLSearchParams(location.search).has("ghmCode")) {
+  const query = location.search;
+  history.replaceState(history.state, "", location.pathname);
+  finishGhm(query);
+}
 
-initAccess();
 library.load();
 
 // offline support

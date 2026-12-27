@@ -3,6 +3,7 @@
 //   access -> GET  /api/v1/me/apps/h2xReader/access   (Bearer)
 //   allowed -> encrypted 30-day pass in this browser; re-verified silently at most once a day.
 import { kv } from "./store.js";
+import { getLang } from "./i18n.js";
 
 // The browser cannot call GHM directly (GHM does not send CORS headers), so the web host forwards
 // /ghm/* to GHM (see vercel.json and vite.config.js). Same origin => no CORS needed, tokens never
@@ -218,6 +219,42 @@ export async function loginWithGoogle(idToken) {
     const o = parseJson(r.body);
     if (!o) return { ok: false, message: MSG_BAD_REPLY };
     return await finishLogin(o, "", pictureFromIdToken(idToken));
+  } catch (e) {
+    return { ok: false, message: MSG_NETWORK };
+  }
+}
+
+/* ------------------------------------------------- sign-in on the GHM page */
+// The GHM page signs the person in (password, Google, fingerprint...) and sends back a one-time code.
+// state = SHA-256(verifier): only the app that started the sign-in can redeem that code.
+
+const GHM_PAGE = "https://account.ghmplatform.com/ghm/login";
+const PENDING = "h2x_ghm_pending";
+const PENDING_MS = 30 * 60 * 1000;
+const MSG_EXPIRED = "Lượt đăng nhập đã hết hạn. Bấm đăng nhập lại.";
+
+const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
+export async function startGhmLogin(inApp) {
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  localStorage.setItem(PENDING, JSON.stringify({ verifier, state, at: Date.now() }));
+  const back = location.origin + "/ghm-return.html" + (inApp ? "?app=1" : "");
+  const q = new URLSearchParams({ client: APP_KEY, returnUrl: back, state, lang: getLang() });
+  location.assign(GHM_PAGE + "?" + q); // the Android shell opens this in the browser
+}
+
+/** Resolves like login(). */
+export async function completeGhmLogin(code, state) {
+  const pending = parseJson(localStorage.getItem(PENDING) || "null");
+  if (!code || !pending || pending.state !== state || Date.now() - pending.at > PENDING_MS) return { ok: false, message: MSG_EXPIRED };
+  try {
+    const r = await http("POST", "/api/v1/integrations/auth/exchange-public", { code, codeVerifier: pending.verifier });
+    if (r.code !== 200) return { ok: false, message: r.code === 400 || r.code === 401 ? MSG_EXPIRED : "GHM đang bận (mã " + r.code + "). Thử lại sau." };
+    localStorage.removeItem(PENDING);
+    const o = parseJson(r.body);
+    if (!o) return { ok: false, message: MSG_BAD_REPLY };
+    return await finishLogin(o, "");
   } catch (e) {
     return { ok: false, message: MSG_NETWORK };
   }

@@ -7,7 +7,7 @@ import { toast } from "./ui.js";
 
 const A = window.H2XAndroid;
 
-export function initAndroid(addFiles) {
+export function initAndroid(addFiles, onGhmReturn) {
   if (!A) return;
 
   // 1) files opened from other apps (Zalo "Open with...")
@@ -30,6 +30,16 @@ export function initAndroid(addFiles) {
   }
   window.h2xAndroidFile = takePending; // native calls this when the app is already open
   takePending();
+
+  // the browser handed the person back after signing in on the GHM page
+  if (A.takeAuth) {
+    const takeAuth = () => {
+      const query = A.takeAuth();
+      if (query) onGhmReturn("?" + query);
+    };
+    window.h2xAndroidAuth = takeAuth;
+    takeAuth();
+  }
 
   // 2) saving / sharing: send the bytes to native code in chunks
   async function sendBlob(blob, name, mode) {
